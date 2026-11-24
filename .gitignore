@@ -1,0 +1,28 @@
+# .NET build outputs
+**/bin/
+**/obj/
+
+# Frontend dependencies and build outputs
+**/node_modules/
+**/dist/
+ServiceDesk.Api/wwwroot/
+
+# Visual Studio user-specific settings
+.vs/
+*.user
+*.suo
+
+# Sensitive local configuration
+.env
+.env.*
+!.env.example
+secrets.json
+appsettings.Local.json
+
+# Database files and backups
+*.mdf
+*.ldf
+*.bak
+
+# Application logs
+*.log

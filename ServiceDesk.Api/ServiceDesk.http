@@ -1,0 +1,21 @@
+@host = http://localhost:5080
+GET {{host}}/api/tickets
+###
+GET {{host}}/api/tickets?status=Open&search=CRM
+###
+POST {{host}}/api/tickets
+Content-Type: application/json
+
+{"title":"VPN unavailable","description":"Connection fails after login","requester":"Jamie","assignee":null,"priority":"High"}
+###
+PATCH {{host}}/api/tickets/1/status
+Content-Type: application/json
+
+{"status":"InProgress"}
+###
+POST {{host}}/api/tickets/1/comments
+Content-Type: application/json
+
+{"author":"Alex","body":"Investigating the access issue."}
+###
+GET {{host}}/openapi/v1.json

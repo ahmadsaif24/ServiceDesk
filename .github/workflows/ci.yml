@@ -1,0 +1,19 @@
+name: Build service desk
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install
+        working-directory: ServiceDesk.Client
+      - run: npm run build
+        working-directory: ServiceDesk.Client
+      - run: dotnet restore ServiceDesk.sln
+      - run: dotnet build ServiceDesk.sln --no-restore --configuration Release
