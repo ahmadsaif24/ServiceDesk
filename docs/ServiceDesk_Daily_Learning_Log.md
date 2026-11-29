@@ -120,3 +120,91 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
 - Database persistence smoke test: completed, confirmed by learner.
 - Outstanding investigations: ticket ordering and SQL Server identity column behaviour.
 - Next learning stage: ASP.NET Core fundamentals after the investigations.
+
+### Git follow-up — Wednesday, 25 November 2026
+- Confirmed `develop` branch, documentation pull request #1 into `main`, and subsequent local/remote branch synchronisation at commit `20443c2`.
+- `git switch` and `git status` compare local references; they do not fetch live remote changes. `origin/main` represents the last known remote state.
+- `git fetch` updates remote-tracking references without integrating changes into the working branch; `git pull` fetches and integrates them.
+- A fast-forward moves a branch pointer without creating a new merge commit. Pushing an existing commit to `develop` triggered CI even though no additional pull request was created and no new commit objects needed uploading.
+- Practised documentation-only PR descriptions, Conventional Commits (`docs:`), and synchronising `main` back into `develop`.
+
+---
+
+## Day 2 — Friday, 27 November 2026
+
+### Outcome
+Investigated ticket ordering across SQL Server, EF Core, Redux and React. Reproduced the behaviour and isolated the role of frontend sorting using a controlled experiment. Confirmed the current development branch was `develop`.
+
+### 1. Reproduction and SQL ordering
+- Newly created tickets appear at the top of the queue.
+- Editing ticket #3's priority brought it to the top; editing only ticket #5's description also brought it to the top. This isolated editing rather than priority as the relevant behaviour.
+- SSMS returned records in ascending ID order even without an explicit sort, including after edits. This observed order is not guaranteed: SQL queries require `ORDER BY` to guarantee result ordering. A clustered index may explain the observed order; actual index metadata has not yet been confirmed.
+- Compared the concepts of `ORDER BY Id ASC`, `ORDER BY Id DESC` and `ORDER BY UpdatedAt DESC`.
+
+### 2. Backend LINQ and deferred execution
+Located the actual list query:
+```csharp
+return (await query.OrderByDescending(t => t.UpdatedAt)
+    .ToListAsync(ct)).Select(Map).ToList();
+```
+- `OrderByDescending` orders by the key selected by the lambda expression (`UpdatedAt`), newest first.
+- `ToListAsync(ct)` executes and materialises the EF Core query; prior query construction is deferred. `ct` is a cancellation token.
+- The SQL equivalent includes `ORDER BY UpdatedAt DESC` (actual SQL may also contain joins and filters).
+- `Select(Map)` transforms materialised entities into response objects in application memory; `ToList()` materialises the mapped sequence.
+- The list query is used when retrieving the collection, not automatically after every ticket edit.
+
+### 3. Visual Studio solution and frontend source
+- The original `.sln` registers only `ServiceDesk.Api`; the standalone Vite `ServiceDesk.Client` folder is not a solution project.
+- Entire Solution search found generated JavaScript in `wwwroot`, not the original React source. Restrict Find in Files to `ServiceDesk.Client/src` and `*.ts;*.tsx`, or search using PowerShell:
+```powershell
+Get-ChildItem .\ServiceDesk.Client\src -Recurse -File |
+    Select-String -SimpleMatch '.sort('
+```
+- Discussed Folder View, a future `.esproj` integration and using VS Code as alternatives. No solution restructuring was requested.
+- Reviewed transpilation, bundling, minification, tree shaking and asset hashing. Edit source files rather than generated `wwwroot` assets.
+- Reformatted `App.tsx` into readable sections: Redux, Context, local state, effects, derived data, handlers and JSX. Extracted named handlers without intentionally changing behaviour.
+
+### 4. Controlled experiment: disable frontend sorting
+- Commented out the `App.tsx` `.sort()` comparator. Initial test still showed the old behaviour despite a frontend build and hard refresh; precise cause of that initial discrepancy was not established.
+- Used a temporary heading change to verify that modified frontend code was actually being served. Learner confirmed the heading change appeared after guidance on using Vite development mode.
+- `npm.cmd run dev` provides Vite's development server (normally port 5173), hot module replacement and API proxying to the ASP.NET Core backend on port 5080. `npm.cmd run build` generates static assets in API `wwwroot`; .NET Hot Reload is distinct from Vite HMR.
+- Confirmed experimentally: with frontend sorting disabled, editing bottom ticket #6 left it at the bottom. Clicking Refresh moved it to the top. This matched the predicted behaviour once the modified frontend was running.
+
+### 5. Redux state versus displayed data
+- Initial load uses `useEffect` to dispatch `loadTickets()`; Refresh dispatches the same thunk. `api.list()` sends a GET request, the backend sorts the collection, and `loadTickets.fulfilled` replaces `state.items` with the returned collection.
+- Editing dispatches `saveTicket`, calls `api.update`, and receives the updated ticket rather than the whole collection. `findIndex` locates the record and `state.items[index] = action.payload` replaces it without changing its array position.
+- Creating a ticket inserts the returned record into Redux using `unshift()` when it does not already exist.
+- `App.tsx` derives the visible collection using `useMemo`, `filter()` and `.sort()`. The comparator sorts `updatedAt` strings descending:
+```typescript
+.sort((firstTicket, secondTicket) =>
+    secondTicket.updatedAt.localeCompare(firstTicket.updatedAt)
+)
+```
+- A comparator returns a negative number, zero or a positive number to control relative ordering. String timestamp comparison assumes consistent chronological string formatting; parsed timestamp comparison is an alternative when formats or offsets differ.
+- `sort()` mutates its input array; `filter()` creates a new array first, so the component is not directly sorting the Redux array. `push()` and `unshift()` mutate arrays; Redux Toolkit's Immer permits mutation-like updates inside reducers.
+- Frontend sorting reorders data already available locally. Refresh synchronises with server data, including changes made by other agents. A full GET solely to correct local ordering is avoidable in this architecture.
+
+---
+
+## Day 3 — Sunday, 29 November 2026
+
+### Business requirements and architecture: ticket ordering
+- Questioned whether recently edited tickets should move to the top at all, rather than treating the existing implementation as a requirement.
+- Established that `UpdatedAt DESC` was an intentional original design assumption (recent activity first), not an explicitly supplied stakeholder requirement. `CreatedAt DESC` would highlight newly created tickets without moving older tickets merely because they were edited. Other valid criteria include ID, priority, oldest outstanding request and SLA deadline.
+- Compared two designs: refetch the entire backend-sorted list after each save (simpler client state and fresher server snapshot, but an extra API request and list query), versus updating local Redux state using the save response and deriving sorted UI data (fewer requests, more client state logic).
+- Identified that `unshift()` is not necessary for display ordering when frontend sorting is enabled and timestamps are distinct; `push()` would also insert the record and the sort would determine its visible position. Insertion into Redux remains necessary in the current incremental-update design.
+- SQL Server tables are not ordered arrays or spreadsheets. Identity values and physical record placement do not define the required display order; explicitly order by the desired business criterion.
+- Discussed a possible future feature: configurable ticket ordering with acceptance criteria covering default sort, available options, updates after saves and retaining the user's selection. Deferred to independent development.
+- Decision: retain current ticket ordering and architecture for now; no functional redesign requested.
+
+### Current progress and next actions (29 November)
+- [x] Working application, database persistence, GitHub CI and branch synchronisation.
+- [x] Reproduce and explain ticket ordering, backend/frontend sorting, Redux replacement and Refresh behaviour.
+- [x] Discuss business rationale and architectural trade-offs; retain current behaviour.
+- [ ] Verify original heading and frontend `.sort()` have been restored after experimentation (not explicitly confirmed).
+- [ ] Locate where `UpdatedAt` is assigned during creation, editing, status changes and comments; confirm its source.
+- [ ] Investigate SQL Server identity metadata and ID gaps practically in SSMS.
+- [ ] Begin Stage 2 — ASP.NET Core fundamentals, tracing a complete Create Ticket operation with breakpoints.
+- [ ] Later: configurable sorting as a Stage 7 exercise.
+
+Roadmap remains **1/8 stages complete (12.5%)**. Topics from later stages have been introduced, not completed. Ticket ordering behaviour is explained; timestamp assignment and identity investigation remain outstanding.
