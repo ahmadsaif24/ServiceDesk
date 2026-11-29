@@ -208,3 +208,54 @@ Get-ChildItem .\ServiceDesk.Client\src -Recurse -File |
 - [ ] Later: configurable sorting as a Stage 7 exercise.
 
 Roadmap remains **1/8 stages complete (12.5%)**. Topics from later stages have been introduced, not completed. Ticket ordering behaviour is explained; timestamp assignment and identity investigation remain outstanding.
+
+### Git follow-up — 29 November 2026
+- Accidentally staged all eligible changes with `git add .`. Reviewed `git restore --staged .` to unstage without losing working-tree edits, then selective staging and `git diff --cached --stat` before committing.
+- Created a separate `docs/Git_Learning.md` reference and confirmed it was pushed to `develop`.
+- Revisited local branches, local remote-tracking references (`origin/main`, `origin/develop`) and actual branches on GitHub. `git status` does not contact GitHub; `git fetch` refreshes remote-tracking references. `git branch -vv`, `git branch -r` and `git ls-remote --heads origin` help inspect the distinctions.
+
+---
+
+## Day 4 — Monday, 30 November 2026
+
+### 1. Timestamp assignment and service-layer business logic
+- Inspected the creation and update flow. `CreateAsync` assigns `CreatedAt = DateTime.UtcNow` and invokes the shared `Apply` method, which assigns `UpdatedAt = DateTime.UtcNow`. These two calls can differ slightly. Before assignment, a non-nullable `DateTime` without an initializer has the default `DateTime.MinValue`.
+- `Apply` also handles shared input assignments and trimming, illustrating code reuse and the DRY principle. Editing preserves `CreatedAt`; editing, status changes and comments update `UpdatedAt`. A comment counts as ticket activity under the chosen sorting requirement.
+- The ASP.NET Core service generates timestamps before EF Core persists them; SQL Server is not the generator in this implementation. `DateTime.Now` uses the application host's local time, while `DateTime.UtcNow` uses UTC. Store consistent UTC values and convert for display where needed.
+- SQL Server can generate times using `GETDATE()`, `GETUTCDATE()` or `SYSUTCDATETIME()`. A database default can populate a creation timestamp on insertion but does not automatically update it on later modifications. Triggers or other explicit mechanisms can maintain update timestamps.
+
+### 2. Direct SQL updates versus application updates
+- Predicted correctly that a direct SQL `UPDATE` of Description changes the stored data without changing `UpdatedAt` in the current design. Initially expected the ticket to move to the top after Refresh; corrected this after distinguishing changed data from the timestamp used by `ORDER BY UpdatedAt DESC`.
+- Redux `unshift()` runs after a successful create response and affects only the browser's local array. It does not control database insertion or storage order. SQL Server query result order is controlled by explicit `ORDER BY`; SSMS grid position is not physical storage position.
+- Refresh fetches and replaces the entire collection. A direct SQL description update alone does not move the ticket up due to recency; assigning a newer `UpdatedAt` as well would change its position after Refresh.
+- Direct database writes bypass application validation and service-layer rules, although database constraints still apply. Discussed restricting production write access and separating database persistence, business logic, client state and presentation.
+- SQL examples were discussed; execution of the direct-update exercise was not explicitly confirmed.
+
+### 3. SQL timestamp precision and types
+- Examined the observed timestamp `2026-11-24 13:50:56.3402901`. The final seven digits represent fractional seconds, not custom application data or a special consequence of UTC.
+- EF Core's SQL Server provider normally maps `DateTime` to `datetime2(7)`, which supports 100-nanosecond increments; representational precision is not the same as actual clock accuracy. `DateTime.Now` and `UtcNow` have the same representational precision.
+- Compared `date`, `smalldatetime`, `datetime`, `datetime2` and `datetimeoffset`. Formatting a timestamp using `fff` or `fffffff` changes display, not stored data. `datetime2` does not retain the timezone offset.
+- SQL Server does not automatically supply per-row creation and modification dates. Discussed defaults, triggers, temporal tables and `rowversion` (the deprecated `timestamp` synonym is not a date/time value).
+- Reviewed querying `INFORMATION_SCHEMA.COLUMNS` to inspect data type, precision and defaults. Actual metadata query results were not reported.
+
+### 4. SQL Server identity investigation — completed
+- Executed read-only SSMS queries. Learner reported `IDENT_CURRENT('dbo.Tickets') = 9`, `MAX(Id) = 9`, `COUNT(*) = 8`. These are consistent with the earlier deletion of ticket #4; exact remaining ID list was not separately reported.
+- Distinguished primary keys (uniqueness/identification) from identity columns (automatic numerical value generation) and foreign keys (relationships).
+- Reviewed `IDENTITY(1,1)` (seed and increment), migration annotation `SqlServer:Identity`, and the `sys.identity_columns` metadata query. With increment 1 and no intervening allocations or reseeding, the expected next identity is 10.
+- Deletion does not reset the identity counter. Gaps may also arise from failed inserts, rollbacks and identity caching. Primary keys are identifiers, not row numbers; reusing old IDs risks confusing historical references.
+- EF Core conventions recognise `Id` or entity-name-plus-`Id` as primary keys and normally configure non-composite integer primary keys for generated values on insertion. The SQL Server provider implements this as identity by default. Migrations reflect the model configuration rather than independently deciding it.
+- Compared conventions, data annotations (`Key`, `DatabaseGenerated`) and Fluent API (`HasKey`, `UseIdentityColumn`). Explicit Fluent API generally overrides annotations, which override conventions.
+- Conclusion: both initial smoke-test observations (ticket ordering and skipped deleted ID) are explained, not defects.
+
+### Current progress and next actions — 30 November
+- [x] Application setup, functional smoke testing, persistence, GitHub push and CI validation.
+- [x] Ticket ordering, local state updates, Refresh and sorting requirements investigated.
+- [x] Timestamp assignment, UTC, fractional precision and direct SQL update behaviour understood.
+- [x] Identity column investigation and EF Core convention concepts completed.
+- [x] Git reference created and pushed to develop (learner confirmed).
+- [ ] Verify restoration of original heading, sorting and removal of temporary debug messages; rebuild and smoke-test reformatted `App.tsx`.
+- [ ] Commit `App.tsx` separately using `refactor:` and commit this log using `docs:`; push both to develop and verify CI. These actions are planned, not yet confirmed.
+- [ ] Start Stage 2 with `Program.cs`, dependency registration, lifetimes, middleware, controllers/routing, DTOs/validation, services/interfaces/SOLID, async/cancellation, errors and end-to-end breakpoint tracing.
+- [ ] Later: configurable sorting during Stage 7; deeper EF Core and SQL work during Stage 3; CI/CD testing and deployment during Stage 8.
+
+Roadmap: **1/8 stages completed (12.5%)**. Preliminary investigations are complete; Stage 2 is next after the documentation and refactoring commits. No sorting redesign or schema change is required.
