@@ -1,28 +1,385 @@
-import {useEffect,useMemo,useState} from 'react';
-import {useAppDispatch,useAppSelector} from './store';
-import {loadTickets,saveTicket,clearError} from './features/tickets';
-import {usePreferences} from './context/Preferences';
-import {useDebounce} from './hooks/useDebounce';
-import {TicketTable} from './components/TicketTable';
-import {TicketForm} from './components/TicketForm';
-import {TicketDetail} from './components/TicketDetail';
-import {statuses,type Status,type TicketInput} from './types';
-export default function App(){
- const dispatch=useAppDispatch();const {items,busy,error}=useAppSelector(s=>s.tickets);
- const {state,dispatch:prefDispatch}=usePreferences();
- const [search,setSearch]=useState('');const [filter,setFilter]=useState<Status|'All'>('All');
- const [selected,setSelected]=useState<number|null>(null);const [mode,setMode]=useState<'detail'|'new'|'edit'>('detail');
- const debounced=useDebounce(search);
- // Effect synchronizes the UI with the API when the component mounts.
- useEffect(()=>{void dispatch(loadTickets())},[dispatch]);
- // Derived data: do not maintain a second copy of filtered tickets in state.
- const visible=useMemo(()=>items.filter(t=>(filter==='All'||t.status===filter)&&`${t.title} ${t.requester}`.toLowerCase().includes(debounced.toLowerCase())).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),[items,filter,debounced]);
- const totals=useMemo(()=>statuses.map(s=>({status:s,count:items.filter(t=>t.status===s).length})),[items]);
- const ticket=items.find(t=>t.id===selected);
- async function save(input:TicketInput){const result=await dispatch(saveTicket({id:mode==='edit'?selected??undefined:undefined,input})).unwrap();setSelected(result.id);setMode('detail');}
- return <><header><div><span className="eyebrow">OPERATIONS / IT SUPPORT</span><h1>Service Desk</h1><p>Manage requests, priorities and ticket activity.</p></div><div className="prefs"><label>Current agent<input value={state.agent} maxLength={100} onChange={e=>prefDispatch({type:'agent',value:e.target.value})}/></label><label className="check"><input type="checkbox" checked={state.compact} onChange={()=>prefDispatch({type:'toggleCompact'})}/> Compact view</label></div></header>
- <main><div className="stats">{totals.map(t=><button className={'stat '+(filter===t.status?'active':'')} key={t.status} onClick={()=>setFilter(filter===t.status?'All':t.status)}><span>{t.status==='InProgress'?'In progress':t.status}</span><strong>{t.count}</strong></button>)}</div>
- {error&&<div role="alert" className="error">{error}<button className="secondary" onClick={()=>dispatch(clearError())}>Dismiss</button></div>}
- <section className="workspace"><div className="queue"><div className="toolbar"><h2>Ticket queue</h2><button disabled={busy} onClick={()=>{setMode('new');setSelected(null)}}>+ New ticket</button></div><div className="filters"><input aria-label="Search tickets" placeholder="Search title or requester" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Status filter" value={filter} onChange={e=>setFilter(e.target.value as Status|'All')}><option>All</option>{statuses.map(s=><option key={s}>{s}</option>)}</select><button disabled={busy} className="secondary" onClick={()=>dispatch(loadTickets())}>Refresh</button></div>{busy&&<p role="status">Working…</p>}<TicketTable tickets={visible} onSelect={id=>{setSelected(id);setMode('detail')}}/></div>
- <aside>{mode==='new'||(mode==='edit'&&ticket)?<TicketForm key={mode+'-'+selected} ticket={mode==='edit'?ticket:undefined} onSave={save} onCancel={()=>setMode('detail')} busy={busy}/>:ticket?<TicketDetail key={ticket.id} ticket={ticket} onEdit={()=>setMode('edit')} onClose={()=>setSelected(null)}/>:<div className="empty"><h2>Ticket details</h2><p>Select a request to view its activity, or create a new ticket.</p></div>}</aside></section></main></>;
+
+import { useEffect, useMemo, useState } from 'react';
+
+import { useAppDispatch, useAppSelector } from './store';
+import { loadTickets, saveTicket, clearError } from './features/tickets';
+
+import { usePreferences } from './context/Preferences';
+import { useDebounce } from './hooks/useDebounce';
+
+import { TicketTable } from './components/TicketTable';
+import { TicketForm } from './components/TicketForm';
+import { TicketDetail } from './components/TicketDetail';
+
+import { statuses, type Status, type TicketInput } from './types';
+
+
+export default function App() {
+
+    // ========================================================
+    // REDUX STATE
+    // ========================================================
+
+    const dispatch = useAppDispatch();
+
+    const { items, busy, error } = useAppSelector(
+        state => state.tickets
+    );
+
+
+    // ========================================================
+    // CONTEXT STATE
+    // ========================================================
+
+    const {
+        state: preferences,
+        dispatch: prefDispatch
+    } = usePreferences();
+
+
+    // ========================================================
+    // LOCAL COMPONENT STATE
+    // ========================================================
+
+    const [search, setSearch] = useState('');
+
+    const [filter, setFilter] = useState<Status | 'All'>('All');
+
+    const [selected, setSelected] = useState<number | null>(null);
+
+    const [mode, setMode] = useState<
+        'detail' | 'new' | 'edit'
+    >('detail');
+
+    // Delay search processing until the user pauses typing.
+    const debounced = useDebounce(search);
+
+
+    // ========================================================
+    // SIDE EFFECTS
+    // ========================================================
+
+    // Retrieve tickets from the API when the component mounts.
+    useEffect(() => {
+        void dispatch(loadTickets());
+    }, [dispatch]);
+
+
+    // ========================================================
+    // DERIVED DATA
+    // ========================================================
+
+    // Filter and sort tickets for display.
+    // Do not maintain a separate copy of these tickets in state.
+    const visible = useMemo(() => {
+
+        return items
+            .filter(ticket => {
+
+                const matchesStatus =
+                    filter === 'All' ||
+                    ticket.status === filter;
+
+                const searchableText =
+                    `${ticket.title} ${ticket.requester}`
+                        .toLowerCase();
+
+                const matchesSearch = searchableText.includes(
+                    debounced.toLowerCase()
+                );
+
+                return matchesStatus && matchesSearch;
+            })
+            .sort((firstTicket, secondTicket) =>
+                secondTicket.updatedAt.localeCompare(
+                    firstTicket.updatedAt
+                )
+            );
+
+    }, [items, filter, debounced]);
+
+
+    // Calculate the number of tickets for each status.
+    const totals = useMemo(() => {
+
+        return statuses.map(status => ({
+            status: status,
+            count: items.filter(
+                ticket => ticket.status === status
+            ).length
+        }));
+
+    }, [items]);
+
+
+    // Retrieve the currently selected ticket from Redux state.
+    const ticket = items.find(
+        ticket => ticket.id === selected
+    );
+
+
+    // ========================================================
+    // EVENT HANDLERS
+    // ========================================================
+
+    // Create a ticket or update the selected ticket.
+    async function save(input: TicketInput) {
+
+        const ticketId =
+            mode === 'edit'
+                ? selected ?? undefined
+                : undefined;
+
+        const result = await dispatch(
+            saveTicket({
+                id: ticketId,
+                input: input
+            })
+        ).unwrap();
+
+        // Display the saved ticket after a successful request.
+        setSelected(result.id);
+        setMode('detail');
+    }
+
+
+    function handleNewTicket() {
+        setMode('new');
+        setSelected(null);
+    }
+
+
+    function handleSelectTicket(id: number) {
+        setSelected(id);
+        setMode('detail');
+    }
+
+
+    function handleStatusFilter(status: Status) {
+
+        // Clicking the active status removes that filter.
+        setFilter(
+            filter === status ? 'All' : status
+        );
+    }
+
+
+    // ========================================================
+    // COMPONENT RENDERING
+    // ========================================================
+
+    return (
+        <>
+            {/* PAGE HEADER */}
+            <header>
+                <div>
+                    <span className="eyebrow">
+                        OPERATIONS / IT SUPPORT
+                    </span>
+
+                    <h1>Service Desk</h1>
+
+                    <p>
+                        Manage requests, priorities and ticket activity.
+                    </p>
+                </div>
+
+                {/* USER PREFERENCES */}
+                <div className="prefs">
+                    <label>
+                        Current agent
+
+                        <input
+                            value={preferences.agent}
+                            maxLength={100}
+                            onChange={event =>
+                                prefDispatch({
+                                    type: 'agent',
+                                    value: event.target.value
+                                })
+                            }
+                        />
+                    </label>
+
+                    <label className="check">
+                        <input
+                            type="checkbox"
+                            checked={preferences.compact}
+                            onChange={() =>
+                                prefDispatch({
+                                    type: 'toggleCompact'
+                                })
+                            }
+                        />
+
+                        Compact view
+                    </label>
+                </div>
+            </header>
+
+
+            <main>
+
+                {/* DASHBOARD STATISTICS */}
+                <div className="stats">
+                    {totals.map(total => (
+                        <button
+                            className={
+                                'stat ' +
+                                (filter === total.status
+                                    ? 'active'
+                                    : '')
+                            }
+                            key={total.status}
+                            onClick={() =>
+                                handleStatusFilter(total.status)
+                            }
+                        >
+                            <span>
+                                {total.status === 'InProgress'
+                                    ? 'In progress'
+                                    : total.status}
+                            </span>
+
+                            <strong>{total.count}</strong>
+                        </button>
+                    ))}
+                </div>
+
+
+                {/* API ERROR MESSAGE */}
+                {error && (
+                    <div
+                        role="alert"
+                        className="error"
+                    >
+                        {error}
+
+                        <button
+                            className="secondary"
+                            onClick={() => dispatch(clearError())}
+                        >
+                            Dismiss
+                        </button>
+                    </div>
+                )}
+
+
+                <section className="workspace">
+
+                    {/* TICKET QUEUE */}
+                    <div className="queue">
+
+                        {/* QUEUE TOOLBAR */}
+                        <div className="toolbar">
+                            <h2>Ticket queue</h2>
+
+                            <button
+                                disabled={busy}
+                                onClick={handleNewTicket}
+                            >
+                                + New ticket
+                            </button>
+                        </div>
+
+
+                        {/* SEARCH AND FILTER CONTROLS */}
+                        <div className="filters">
+                            <input
+                                aria-label="Search tickets"
+                                placeholder="Search title or requester"
+                                value={search}
+                                onChange={event =>
+                                    setSearch(event.target.value)
+                                }
+                            />
+
+                            <select
+                                aria-label="Status filter"
+                                value={filter}
+                                onChange={event =>
+                                    setFilter(
+                                        event.target.value as Status | 'All'
+                                    )
+                                }
+                            >
+                                <option>All</option>
+
+                                {statuses.map(status => (
+                                    <option key={status}>
+                                        {status}
+                                    </option>
+                                ))}
+                            </select>
+
+                            <button
+                                disabled={busy}
+                                className="secondary"
+                                onClick={() => dispatch(loadTickets())}
+                            >
+                                Refresh
+                            </button>
+                        </div>
+
+
+                        {/* LOADING INDICATOR */}
+                        {busy && (
+                            <p role="status">
+                                Working…
+                            </p>
+                        )}
+
+
+                        {/* TICKET TABLE COMPONENT */}
+                        <TicketTable
+                            tickets={visible}
+                            onSelect={handleSelectTicket}
+                        />
+                    </div>
+
+
+                    {/* TICKET DETAILS AND FORM PANEL */}
+                    <aside>
+                        {mode === 'new' ||
+                            (mode === 'edit' && ticket) ? (
+
+                            <TicketForm
+                                key={mode + '-' + selected}
+                                ticket={
+                                    mode === 'edit'
+                                        ? ticket
+                                        : undefined
+                                }
+                                onSave={save}
+                                onCancel={() => setMode('detail')}
+                                busy={busy}
+                            />
+
+                        ) : ticket ? (
+
+                            <TicketDetail
+                                key={ticket.id}
+                                ticket={ticket}
+                                onEdit={() => setMode('edit')}
+                                onClose={() => setSelected(null)}
+                            />
+
+                        ) : (
+
+                            <div className="empty">
+                                <h2>Ticket details</h2>
+
+                                <p>
+                                    Select a request to view its activity,
+                                    or create a new ticket.
+                                </p>
+                            </div>
+
+                        )}
+                    </aside>
+
+                </section>
+            </main>
+        </>
+    );
 }
