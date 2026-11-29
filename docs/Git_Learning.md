@@ -1,7 +1,7 @@
 # Git Learning
 
 **Project:** Service Desk — .NET 10 and React  
-**Learning period:** 24–29 November 2026  
+**Learning period:** 24–30 November 2026  
 **Purpose:** A cumulative practical reference for Git, GitHub and continuous integration.
 
 ## 1. Git fundamentals
@@ -248,7 +248,7 @@ Inspect the event and branch in the Actions tab; filter with `event:push branch:
 - [x] Development branch and pull request workflow practised.
 - [x] Fetch, pull, remote-tracking references and fast-forward merges understood.
 - [x] Accidental staging recovery explained; verify staging before committing.
-- [ ] Commit this separate Git learning reference and verify the resulting CI run.
+- [x] Initial separate Git learning reference committed and pushed to develop (learner confirmed; CI result for that specific push not reported).
 - [ ] Future practice: feature branches, merge conflicts, automated tests, publishing, deployment and CI/CD secrets.
 
 ## 10. Quick reference before each commit
@@ -265,3 +265,39 @@ git push
 ```
 
 Key rule: inspect first, stage deliberately, commit related changes together, and verify CI after pushing. Never assume a clean build means tests passed or that the application has been deployed.
+
+
+## 11. Line endings and repository normalisation — 30 November
+
+Observed warning: `LF will be replaced by CRLF the next time Git touches it` for the daily Markdown log. This is a line-ending conversion warning, not a build failure.
+
+- LF (`\n`) is typical on Linux/macOS; CRLF (`\r\n`) is traditional on Windows. Git can normalise text to LF in the index while checking out platform-specific line endings.
+- `git config --show-origin --get core.autocrlf` identifies the effective setting and its source. `true` normally normalises on add and checks out CRLF; `input` normalises on add without CRLF checkout conversion; `false` disables automatic conversion from that setting, but attributes can still specify conversion.
+- A committed `.gitattributes` defines a shared repository policy. Proposed project policy:
+
+```gitattributes
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+```
+
+The Windows script exceptions are a chosen convention, not a universal requirement. Existing files in a working tree may retain their prior endings until rewritten or checked out. Do not assume the policy has already been committed.
+
+```powershell
+git config --local core.autocrlf false
+git add .gitattributes
+git add --renormalize .
+git diff --cached --stat
+git diff --cached
+git ls-files --eol
+```
+
+`--local` affects this repository only. `git add --renormalize .` reapplies clean processing to tracked files under the current directory and stages the resulting contents. It implies `--update`, so a new untracked `.gitattributes` must be staged separately. It may stage ordinary edits or deletions too; use a clean working tree where practical and review the index. Unlike a regular add, renormalisation deliberately reprocesses previously tracked content even if the file was not edited. It is usually a one-time action when changing conversion rules, not a daily command. If the index already uses LF, there may be no additional changes.
+
+`git ls-files --eol` example: `i/lf w/crlf attr/text=auto eol=lf Program.cs`. `i/` describes the index, `w/` the working file and `attr/` the effective attributes. Renormalisation does not necessarily rewrite working files immediately. Actual configuration and commit status have not been confirmed.
+
+## 12. End-of-day commit discipline
+
+Keep source refactoring, repository policy and learning documentation distinct where practical. A refactor improves structure without intended behaviour changes; `docs:` records documentation; `chore:` fits repository maintenance. Multiple local commits can be uploaded with one push. Check the current branch, status and staged diff before each commit; do not blindly stage all files. Verify the CI run after pushing. Do not commit temporary diagnostic code or deliberately broken dependency registrations.
+
+For the current session, the intended commits are `refactor: organise ASP.NET Core startup configuration` and `docs: update ASP.NET Core and Git learning notes`. Both documents should be maintained cumulatively and committed at the end of each study day. If forgotten, review pending commits at the next study session.

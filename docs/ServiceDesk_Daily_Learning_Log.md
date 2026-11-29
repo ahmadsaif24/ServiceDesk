@@ -258,4 +258,36 @@ Roadmap remains **1/8 stages complete (12.5%)**. Topics from later stages have b
 - [ ] Start Stage 2 with `Program.cs`, dependency registration, lifetimes, middleware, controllers/routing, DTOs/validation, services/interfaces/SOLID, async/cancellation, errors and end-to-end breakpoint tracing.
 - [ ] Later: configurable sorting during Stage 7; deeper EF Core and SQL work during Stage 3; CI/CD testing and deployment during Stage 8.
 
-Roadmap: **1/8 stages completed (12.5%)**. Preliminary investigations are complete; Stage 2 is next after the documentation and refactoring commits. No sorting redesign or schema change is required.
+Roadmap: **1/8 stages completed (12.5%)**. Preliminary investigations are complete; Stage 2 has started (see continuation below). No sorting redesign or schema change is required.
+
+
+### 5. Git line-ending policy
+- Encountered the warning that LF would be replaced by CRLF in the working copy of the Markdown log. Distinguished LF (`\n`) and CRLF (`\r\n`) and repository storage from working-tree representation.
+- Reviewed a proposed repository-wide `.gitattributes` policy (`* text=auto eol=lf`, with CRLF exceptions for `.bat` and `.cmd`), local `core.autocrlf false`, and `git add --renormalize .`. Renormalisation reapplies clean filters to tracked files, implies `--update`, and may stage unrelated tracked edits. `git ls-files --eol` shows index and working-tree line endings and attributes. Actual policy commit not explicitly confirmed; see Git_Learning.md.
+
+### 6. Stage 2 — application startup and Program.cs refactoring
+- Reorganised the supplied Program.cs into builder creation, service registration, Build, request pipeline, endpoint mapping and Run. Expanded inline lambdas and conditional blocks, added explanatory comments and replaced literal 404 with `StatusCodes.Status404NotFound`. Intended behaviour unchanged.
+- C# top-level statements provide a compiler-generated entry point and an implicit `string[] args` containing application command-line arguments. `var` is compile-time type inference, not dynamic typing. `WebApplication.CreateBuilder(args)` returns `WebApplicationBuilder` and configures hosting, configuration, logging and DI defaults; it does not start listening for requests.
+- Examined `builder.Services`, `Configuration`, `Environment`, `Logging` and `WebHost`. `Build()` constructs the configured application; endpoint and middleware configuration precede `Run()`.
+- Default application configuration precedence (highest first): command-line arguments, environment variables, Development User Secrets, environment-specific appsettings, base appsettings. `GetConnectionString("ServiceDesk")` reads `ConnectionStrings:ServiceDesk`. Avoid hardcoded credentials and printing secrets.
+- Practised startup diagnostics using `Console.WriteLine` for application name, environment, content/web roots, argument count and whether a connection string is configured. Backend console output is distinct from browser JavaScript console output. Learner confirmed the exercise was resolved; exact printed values were not supplied. Remove temporary diagnostic statements before committing.
+
+### 7. Visual Studio development workflow
+- Saving Program.cs while the app was running triggered an unsupported Hot Reload change. Distinguish saving source, building, rebuilding (clean and compile), applying supported Hot Reload edits, and restarting to rerun startup logic. Stop, save, build and restart for startup configuration changes. The screenshot alone did not establish a compiler error.
+- Visual Studio Output dropdown lacked Debug; integrated terminal with `dotnet run --project ServiceDesk.Api` provided a direct way to inspect backend logs. `Ctrl+C` stops a terminal-hosted app. `F5` launches with debugging; `Ctrl+F5` launches without it.
+- Learner confirmed disabling the Web Projects option that closes the browser when debugging stops solved the Chrome session/tab closure problem. Discussed `launchBrowser: false` as an alternative, not a required project change.
+- Changed the ASP.NET Core runtime console preference to integrated terminal rather than external console; learner expressed relief after the change. This is an IDE preference, not a source-code change.
+
+### 8. Dependency injection — introduction and practical experiment
+- A dependency is an object required by another component. ServiceDesk dependency chain: TicketsController → ITicketService (implemented by TicketService) → ServiceDeskDbContext → SQL Server. Constructor injection supplies dependencies from outside the consuming class instead of constructing them internally.
+- `AddScoped<ITicketService, TicketService>()` registers an interface-to-implementation mapping; one resolved instance is reused per DI scope, typically one HTTP request. `AddDbContext` uses scoped lifetime by default. Registration and resolution are distinct; interfaces allow substitution and support lower coupling and testing. DI and the Dependency Inversion Principle are related but distinct.
+- Deliberately commented out `builder.Services.AddScoped<ITicketService, TicketService>();`. Learner observed: build succeeded, app started, GET tickets failed with HTTP 500. Backend logged `System.InvalidOperationException: Unable to resolve service for type 'ServiceDesk.Api.Services.ITicketService' while attempting to activate 'ServiceDesk.Api.Controllers.TicketsController'.`
+- Explained why valid C# compiles despite missing runtime registration. Controller activation occurs when needed for a request in this configuration. Some other DI configuration failures may be caught by startup validation. `UseExceptionHandler()` handles unhandled request exceptions; `AddProblemDetails()` registers support for standard error responses.
+- Restore the registration and verify successful ticket loading before committing. Restoration was requested but not explicitly confirmed.
+
+### End-of-session handover — 30 November
+- Stage 2 is in progress; overall roadmap remains 1/8 completed (12.5%).
+- Covered top-level statements, builder, configuration, startup diagnostics, DI fundamentals and runtime missing-registration experiment.
+- Next session: inspect actual class declarations and constructors in `ITicketService.cs`, `TicketService.cs`, `TicketsController.cs`; trace nested dependency resolution, primary constructors and then experiment with Singleton, Scoped and Transient lifetimes. Continue middleware, endpoints, DTOs, validation, service logic, SOLID, async/cancellation and request tracing afterward.
+- Before closing: check Program.cs registration restored, remove temporary prints, build and smoke-test, commit Program.cs separately from the two Markdown documents, push develop and verify CI. Earlier App.tsx and line-ending commits are not explicitly confirmed; inspect Git status/history rather than assume completion.
+- Standing workflow: maintain both cumulative learning documents, commit at the end of each study day, and remind the learner at the next session if commits were forgotten.
