@@ -291,3 +291,67 @@ Roadmap: **1/8 stages completed (12.5%)**. Preliminary investigations are comple
 - Next session: inspect actual class declarations and constructors in `ITicketService.cs`, `TicketService.cs`, `TicketsController.cs`; trace nested dependency resolution, primary constructors and then experiment with Singleton, Scoped and Transient lifetimes. Continue middleware, endpoints, DTOs, validation, service logic, SOLID, async/cancellation and request tracing afterward.
 - Before closing: check Program.cs registration restored, remove temporary prints, build and smoke-test, commit Program.cs separately from the two Markdown documents, push develop and verify CI. Earlier App.tsx and line-ending commits are not explicitly confirmed; inspect Git status/history rather than assume completion.
 - Standing workflow: maintain both cumulative learning documents, commit at the end of each study day, and remind the learner at the next session if commits were forgotten.
+
+---
+
+## Day 4 continuation — 30 November–1 December 2026 (Brisbane time)
+
+### 9. Dependency resolution and lifetimes
+- Refactored TicketsController.cs and TicketService.cs for readable blocks, descriptive names and comments without intended behavioural changes. Preserved ITicketService contract. Reviewed primary constructors versus traditional constructors, inheritance versus interface implementation, and nested controller/service/DbContext resolution.
+- Concrete-only registration works when the consumer requests the concrete type. Interface-only registration without an implementation cannot instantiate the interface. A mismatched constructor dependency fails at resolution. Multiple unkeyed registrations: single resolution uses the last registration; IEnumerable<T> resolves all matching unkeyed registrations in order. Keyed services select a specific implementation by key.
+- Scoped lifetime is per registration and scope (normally a request), not per method call. Registering the same implementation separately under two service types can create separate scoped objects; a factory forwarding to the existing registration can share one instance. Transient creates an object per resolution; singleton is shared across scopes in one application container.
+- Observed four separate requests with different TicketService GUIDs and DbContext context IDs; SQL logs showed SELECT with comments and ordering. Discussed same-scope reuse, mutable fields versus local variables, and independent transient state. Not every proposed lifetime experiment was confirmed executed.
+- DbContext is scoped by default, tracks changes as a unit of work, and is not thread-safe. Avoid overlapping operations on the same context. Singleton-to-scoped captive dependency is unsafe; use a scope factory for appropriate background tasks. Development startup validation exercise deferred.
+- Build constructs the provider and makes service registrations read-only; Run starts the host. Late service registration failure discussed, not experimentally confirmed.
+
+### 10. Middleware and routing
+- Temporary incoming/outgoing logging illustrated middleware wrapping downstream operations, including SQL execution. Short-circuit middleware returned HTTP 403 without reaching controller/service/database. Remove experiments before committing.
+- Reviewed seven ticket endpoints and HTTP verbs, route parameters, query parameters, int route constraints and fallback routing. A missing numeric ticket ID returns controller 404; nonnumeric ID fails route matching and reaches API fallback 404. Unknown non-API paths reach SPA index fallback.
+- Observed HTTP 400 validation problem for an invalid status query value. [ApiController] handles invalid model state automatically before action execution.
+
+### 11. DTOs, model binding and validation
+- Refactored TicketContracts.cs for grouped input/output records and readable annotations; learner confirmed build. DTOs define API contract without exposing EF navigation properties; input DTOs limit overposting. Positional records generate properties/constructor, value-based equality and shallow with-copy; nested mutable collections remain mutable.
+- Reviewed Required, StringLength, EnumDataType and nullable Assignee. Frontend validation improves UX; backend contract validation enforces input rules; service validates database-dependent business rules.
+- Direct PowerShell POST returned 400; curl quoting corrupted JSON and produced deserialization errors (input required and incomplete description), not verified field-level Required errors. Subsequent PowerShell attempts did not expose error body. Deferred reliable API response inspection to Postman/API testing. No claim that individual Title/Requester errors were observed.
+- Closed tickets must reopen before transitioning to another working status. Valid enum input can conflict with current state; service throws InvalidOperationException and controller returns 409. Exception occurs before assignments and SaveChangesAsync, so no UPDATE is expected. Learner correctly explained this; actual 409 network capture not reported.
+
+### 12. Service layer and SOLID
+- Separation of concerns: controller handles HTTP, service orchestrates business rules and persistence, DbContext handles data access. Reviewed Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation and Dependency Inversion using project interfaces and hypothetical alternative implementations.
+- Architecture quiz: title length affects request DTO and potentially entity/schema; closed-ticket deletion rule belongs in service; HTTP 201 belongs in controller; new resolution timestamp needs entity and migration, service assignment and possibly output DTO. Examples only; no feature/schema changes requested.
+
+### 13. Async/await and cancellation
+- Task and Task<T>, await and non-blocking I/O; async improves scalability rather than making SQL inherently faster. Task.Delay suspends the method without occupying a worker thread during the pending wait; Thread.Sleep blocks that thread but does not necessarily stop all requests. Corrected initial misconceptions and learner answered follow-up correctly.
+- CancellationToken is unrelated to authentication. ASP.NET Core supplies request cancellation token, propagated through service and EF Core. Cancellation is cooperative; ignoring it can waste work. Cancellation does not guarantee undoing an already committed database transaction.
+- Proposed delay and browser-disconnect tests; execution outputs not reported. Remove any temporary delay, logging and catch/rethrow experiment.
+
+### 14. Exception handling — in progress
+- Reviewed local catch translating business-rule exception into 409 and global UseExceptionHandler with AddProblemDetails for unexpected request exceptions. Automatic 400 validation differs from exception handling.
+- Next exercise: temporary unexpected exception in ListAsync; predict build/start, 500 response, global middleware handling and application availability. Not yet confirmed executed. Remove temporary exception afterward.
+
+### 15. Progress and revised roadmap
+- Stage 1 complete. Stage 2: 15/17 topics complete, exception handling in progress, end-to-end breakpoint trace pending. Earlier eight-stage equal-weight estimate was 23.5% including partial Stage 2; this is not a mastery or time estimate. Expanded roadmap now has eleven stages (1 fully complete); no directly comparable percentage without redefining weights.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 1 | Setup, smoke tests, persistence, initial GitHub CI | Complete |
+| 2 | ASP.NET Core fundamentals | 15/17 complete |
+| 3 | EF Core, LINQ, SQL joins, relationships, migrations, tracking, transactions and indexes | Planned |
+| 4 | React, TypeScript, hooks, forms, API integration | Planned |
+| 5 | Redux Toolkit, thunks, selectors, async lifecycle | Planned |
+| 6 | Debugging, logs, DevTools, Postman | Planned |
+| 7 | Independent features, configurable sorting, testing | Planned |
+| 8 | Azure foundations, App Service, Azure SQL, Azure DevOps CI/CD, secrets | Planned |
+| 9 | Azure Functions and Logic Apps integrations | Planned |
+| 10 | Entra ID, managed identities, RBAC, Azure Policy and governance | Planned |
+| 11 | Azure Monitor, Application Insights, KQL and Bicep | Planned |
+
+### 16. Azure trial and integration plan (agreed direction)
+- Learner created an Azure free trial and wants hands-on pipelines, app hosting, secrets, Functions, Logic Apps, RBAC and policies. Reuse ServiceDesk rather than unrelated tutorials. Retain GitHub source repository; Azure Pipelines can build/deploy it. Existing GitHub Actions is CI only; do not claim deployments have occurred.
+- Bring initial cloud deployment forward after Stage 2 and essential EF Core learning due to trial expiry. Check subscription credit, expiry, spending limit, regional availability and eligible free tiers before provisioning; budget alerts are not hard caps. Free allowances and dependencies can change; verify official pricing at execution. No Azure resources or pipeline grants confirmed yet.
+- Proposed lab order: resource groups/tags/CLI/cost controls; App Service and Azure SQL; build/test/publish/deploy with Azure Pipelines YAML, agents, artifacts, approvals and rollback; Key Vault and managed identities; scheduled overdue-ticket Function; Logic App notification workflow; Entra app registrations, service principals, least privilege/RBAC, Policy, locks and audit; monitoring and Bicep.
+- Use synthetic ticket data, protect deployed endpoints before public exposure, avoid committing credentials, prefer workload identity federation and managed identity where supported. Verify runtime support, pipeline grant and costs; self-hosted agent is a possible fallback. Clean up billable resources after labs. Architecture is proposed, not implemented.
+
+### 17. Deferred questions and next session
+- Park tangents until end of module/session: PowerShell HTTP error bodies, advanced DI factories and singleton validation lab, multithreading/task scheduling and async state machines, concurrency (Stage 3), advanced design patterns (Stage 7).
+- Next: verify exception handling experiment, trace Create Ticket end-to-end with breakpoints, short Stage 2 assessment, then Stage 3. Check Azure trial expiry early.
+- End-of-day: restore original scoped registration and single constructor dependency, remove all temporary experiments, retain readability refactors, build/smoke-test, inspect Git status and diffs, commit source and both cumulative logs separately, push develop, verify CI. Commit/push/build outcomes remain unconfirmed as of this entry. Remind learner next session if not confirmed.

@@ -301,3 +301,33 @@ git ls-files --eol
 Keep source refactoring, repository policy and learning documentation distinct where practical. A refactor improves structure without intended behaviour changes; `docs:` records documentation; `chore:` fits repository maintenance. Multiple local commits can be uploaded with one push. Check the current branch, status and staged diff before each commit; do not blindly stage all files. Verify the CI run after pushing. Do not commit temporary diagnostic code or deliberately broken dependency registrations.
 
 For the current session, the intended commits are `refactor: organise ASP.NET Core startup configuration` and `docs: update ASP.NET Core and Git learning notes`. Both documents should be maintained cumulatively and committed at the end of each study day. If forgotten, review pending commits at the next study session.
+
+## 13. Session close — 30 November–1 December 2026
+
+Source refactoring covered TicketsController.cs, TicketService.cs and TicketContracts.cs. Program.cs may already have been committed in a previous session; inspect status/history instead of assuming. Remove temporary DI registrations, GUID/counter logging, duplicate calls, middleware, delay and simulated exceptions before staging. Build and smoke-test locally. Keep documentation separate from source refactors.
+
+```powershell
+git branch --show-current
+git status --short
+git diff --stat
+git diff --cached
+# Stage only intended changed source paths, review, then commit.
+git add ServiceDesk.Api/Controllers/TicketsController.cs ServiceDesk.Api/Services/TicketService.cs ServiceDesk.Api/Contracts/TicketContracts.cs
+git diff --cached
+git commit -m "refactor: improve ticket API code readability"
+git add docs/ServiceDesk_Daily_Learning_Log.md docs/Git_Learning.md
+git diff --cached --stat
+git diff --cached
+git commit -m "docs: record ASP.NET Core progress and Azure learning roadmap"
+git push origin develop
+git status
+git log -2 --oneline
+```
+
+Include Program.cs only if it contains intended uncommitted refactoring. Do not create empty commits or mix unrelated staged changes. Check GitHub Actions for the develop push. Actual commit hashes, push and CI results have not yet been supplied.
+
+## 14. Planned Azure DevOps extension
+
+Keep GitHub as the source repository and use Azure Pipelines as an additional CI/CD learning environment. Compare GitHub Actions and Azure Pipelines triggers, agents/runners, YAML stages/jobs/steps, build artifacts, service connections, environments, approvals, deployment verification and rollback. Existing CI restores/builds/type-checks; automated tests and deployment remain future work.
+
+Prefer workload identity federation for pipeline-to-Azure authentication and least-privilege service connections. Application secrets belong in secure configuration/Key Vault, not workflow YAML or repository history. Distinguish pipeline deployment identity from application runtime managed identity. Review branch triggers to avoid unnecessary duplicate builds. Check free hosted-agent grant or use a suitable self-hosted agent, verify subscription limits and costs, and protect public application endpoints. No Azure pipeline or deployment has been implemented yet.
