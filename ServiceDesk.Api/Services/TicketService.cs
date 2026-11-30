@@ -1,65 +1,274 @@
+
 using Microsoft.EntityFrameworkCore;
 using ServiceDesk.Api.Contracts;
 using ServiceDesk.Api.Data;
 using ServiceDesk.Api.Models;
+
 namespace ServiceDesk.Api.Services;
-// Constructor injection: the service receives its dependency rather than creating it.
+
+// Constructor injection: DbContext is supplied by the DI container.
 public class TicketService(ServiceDeskDbContext db) : ITicketService
 {
-    private static TicketDto Map(Ticket t) => new(t.Id, t.Title, t.Description, t.Requester, t.Assignee,
-        t.Status, t.Priority, t.CreatedAt, t.UpdatedAt,
-        t.Comments.OrderBy(c => c.CreatedAt).Select(c => new CommentDto(c.Id,c.Author,c.Body,c.CreatedAt)).ToList());
-    public async Task<List<TicketDto>> ListAsync(string? search, TicketStatus? status, CancellationToken ct)
+    // ============================================================
+    // 1. READ OPERATIONS
+    // ============================================================
+
+    public async Task<List<TicketDto>> ListAsync(
+        string? search,
+        TicketStatus? status,
+        CancellationToken ct)
     {
-        // IQueryable builds SQL; ToListAsync executes it. No tracking for read-only results.
-        IQueryable<Ticket> query = db.Tickets.AsNoTracking().Include(t => t.Comments);
+        // Build a read-only query and include related comments.
+        IQueryable<Ticket> query = db.Tickets
+            .AsNoTracking()
+            .Include(ticket => ticket.Comments);
+
+        // Apply search filter when a search term is provided.
         if (!string.IsNullOrWhiteSpace(search))
-            query = query.Where(t => t.Title.Contains(search) || t.Requester.Contains(search));
-        if (status.HasValue) query = query.Where(t => t.Status == status.Value);
-        // LAB B1: replace the Where assignment with query.Where(...) without assigning it.
-        return (await query.OrderByDescending(t => t.UpdatedAt).ToListAsync(ct)).Select(Map).ToList();
+        {
+            query = query.Where(ticket =>
+                ticket.Title.Contains(search) ||
+                ticket.Requester.Contains(search)
+            );
+        }
+
+        // Apply status filter when a status is provided.
+        if (status.HasValue)
+        {
+            query = query.Where(ticket =>
+                ticket.Status == status.Value
+            );
+        }
+
+        // LAB B1: Remove the query assignment from a Where
+        // statement and investigate why filtering stops working.
+
+        // Execute the SQL query.
+        var tickets = await query
+            .OrderByDescending(ticket => ticket.UpdatedAt)
+            .ToListAsync(ct);
+
+        // Convert database entities into response DTOs.
+        return tickets
+            .Select(Map)
+            .ToList();
     }
-    public async Task<TicketDto?> GetAsync(int id, CancellationToken ct)
+
+
+    public async Task<TicketDto?> GetAsync(
+        int id,
+        CancellationToken ct)
     {
-        var t = await db.Tickets.AsNoTracking().Include(x => x.Comments).SingleOrDefaultAsync(x => x.Id == id, ct);
-        return t is null ? null : Map(t);
+        var ticket = await db.Tickets
+            .AsNoTracking()
+            .Include(ticket => ticket.Comments)
+            .SingleOrDefaultAsync(ticket => ticket.Id == id, ct);
+
+        return ticket is null ? null : Map(ticket);
     }
-    private static void Apply(Ticket t, TicketInput input)
+
+
+    // ============================================================
+    // 2. CREATE OPERATION
+    // ============================================================
+
+    public async Task<TicketDto> CreateAsync(
+        TicketInput input,
+        CancellationToken ct)
     {
-        t.Title = input.Title.Trim(); t.Description = input.Description.Trim();
-        t.Requester = input.Requester.Trim(); t.Assignee = string.IsNullOrWhiteSpace(input.Assignee) ? null : input.Assignee.Trim();
-        t.Priority = input.Priority; t.UpdatedAt = DateTime.UtcNow;
+        // Initialise a new ticket with default values.
+        var ticket = new Ticket
+        {
+            CreatedAt = DateTime.UtcNow,
+            Status = TicketStatus.Open
+        };
+
+        // Apply the supplied ticket information.
+        Apply(ticket, input);
+
+        // Register the new entity with EF Core.
+        db.Tickets.Add(ticket);
+
+        // Persist the new record to SQL Server.
+        await db.SaveChangesAsync(ct);
+
+        return Map(ticket);
     }
-    public async Task<TicketDto> CreateAsync(TicketInput input, CancellationToken ct)
+
+
+    // ============================================================
+    // 3. UPDATE OPERATIONS
+    // ============================================================
+
+    public async Task<TicketDto?> UpdateAsync(
+        int id,
+        TicketInput input,
+        CancellationToken ct)
     {
-        var t = new Ticket { CreatedAt = DateTime.UtcNow, Status = TicketStatus.Open };
-        Apply(t, input); db.Tickets.Add(t); await db.SaveChangesAsync(ct); return Map(t);
+        var ticket = await FindTracked(id, ct);
+
+        if (ticket is null)
+        {
+            return null;
+        }
+
+        Apply(ticket, input);
+
+        await db.SaveChangesAsync(ct);
+
+        return Map(ticket);
     }
-    private Task<Ticket?> FindTracked(int id, CancellationToken ct) =>
-        db.Tickets.Include(t => t.Comments).SingleOrDefaultAsync(t => t.Id == id, ct);
-    public async Task<TicketDto?> UpdateAsync(int id, TicketInput input, CancellationToken ct)
+
+
+    public async Task<TicketDto?> ChangeStatusAsync(
+        int id,
+        TicketStatus status,
+        CancellationToken ct)
     {
-        var t = await FindTracked(id, ct); if (t is null) return null;
-        Apply(t, input); await db.SaveChangesAsync(ct); return Map(t);
+        var ticket = await FindTracked(id, ct);
+
+        if (ticket is null)
+        {
+            return null;
+        }
+
+        // Business rule:
+        // A closed ticket must be reopened before work resumes.
+        if (ticket.Status == TicketStatus.Closed &&
+            status != TicketStatus.Open &&
+            status != TicketStatus.Closed)
+        {
+            throw new InvalidOperationException(
+                "Reopen a closed ticket before changing its status."
+            );
+        }
+
+        ticket.Status = status;
+        ticket.UpdatedAt = DateTime.UtcNow;
+
+        await db.SaveChangesAsync(ct);
+
+        return Map(ticket);
     }
-    public async Task<TicketDto?> ChangeStatusAsync(int id, TicketStatus status, CancellationToken ct)
+
+
+    // ============================================================
+    // 4. COMMENT OPERATIONS
+    // ============================================================
+
+    public async Task<TicketDto?> AddCommentAsync(
+        int id,
+        CommentInput input,
+        CancellationToken ct)
     {
-        var t = await FindTracked(id, ct); if (t is null) return null;
-        // Business rule: a closed ticket must be reopened before work resumes.
-        if (t.Status == TicketStatus.Closed && status != TicketStatus.Open && status != TicketStatus.Closed)
-            throw new InvalidOperationException("Reopen a closed ticket before changing its status.");
-        t.Status = status; t.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct); return Map(t);
+        var ticket = await FindTracked(id, ct);
+
+        if (ticket is null)
+        {
+            return null;
+        }
+
+        var comment = new TicketComment
+        {
+            Author = input.Author.Trim(),
+            Body = input.Body.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+
+        ticket.Comments.Add(comment);
+
+        // Adding a comment counts as activity on the parent ticket.
+        ticket.UpdatedAt = DateTime.UtcNow;
+
+        await db.SaveChangesAsync(ct);
+
+        return Map(ticket);
     }
-    public async Task<TicketDto?> AddCommentAsync(int id, CommentInput input, CancellationToken ct)
+
+
+    // ============================================================
+    // 5. DELETE OPERATION
+    // ============================================================
+
+    public async Task<bool> DeleteAsync(
+        int id,
+        CancellationToken ct)
     {
-        var t = await FindTracked(id, ct); if (t is null) return null;
-        t.Comments.Add(new TicketComment { Author = input.Author.Trim(), Body = input.Body.Trim(), CreatedAt = DateTime.UtcNow });
-        t.UpdatedAt = DateTime.UtcNow; await db.SaveChangesAsync(ct); return Map(t);
+        var ticket = await db.Tickets.FindAsync(
+            new object[] { id },
+            ct
+        );
+
+        if (ticket is null)
+        {
+            return false;
+        }
+
+        db.Tickets.Remove(ticket);
+
+        await db.SaveChangesAsync(ct);
+
+        return true;
     }
-    public async Task<bool> DeleteAsync(int id, CancellationToken ct)
+
+
+    // ============================================================
+    // 6. PRIVATE HELPER METHODS
+    // ============================================================
+
+    // Retrieve a tracked ticket for modification.
+    private Task<Ticket?> FindTracked(
+        int id,
+        CancellationToken ct)
     {
-        var t = await db.Tickets.FindAsync(new object[] { id }, ct); if (t is null) return false;
-        db.Tickets.Remove(t); await db.SaveChangesAsync(ct); return true;
+        return db.Tickets
+            .Include(ticket => ticket.Comments)
+            .SingleOrDefaultAsync(ticket => ticket.Id == id, ct);
+    }
+
+
+    // Apply common input fields during creation and editing.
+    private static void Apply(
+        Ticket ticket,
+        TicketInput input)
+    {
+        ticket.Title = input.Title.Trim();
+        ticket.Description = input.Description.Trim();
+        ticket.Requester = input.Requester.Trim();
+
+        ticket.Assignee = string.IsNullOrWhiteSpace(input.Assignee)
+            ? null
+            : input.Assignee.Trim();
+
+        ticket.Priority = input.Priority;
+        ticket.UpdatedAt = DateTime.UtcNow;
+    }
+
+
+    // Convert a Ticket entity into a TicketDto.
+    private static TicketDto Map(Ticket ticket)
+    {
+        var comments = ticket.Comments
+            .OrderBy(comment => comment.CreatedAt)
+            .Select(comment => new CommentDto(
+                comment.Id,
+                comment.Author,
+                comment.Body,
+                comment.CreatedAt
+            ))
+            .ToList();
+
+        return new TicketDto(
+            ticket.Id,
+            ticket.Title,
+            ticket.Description,
+            ticket.Requester,
+            ticket.Assignee,
+            ticket.Status,
+            ticket.Priority,
+            ticket.CreatedAt,
+            ticket.UpdatedAt,
+            comments
+        );
     }
 }

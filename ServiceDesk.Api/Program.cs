@@ -81,7 +81,6 @@ app.UseDefaultFiles();
 // Serve static frontend files from wwwroot.
 app.UseStaticFiles();
 
-
 // ============================================================
 // 5. ENDPOINT MAPPING
 // ============================================================
