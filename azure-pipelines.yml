@@ -18,10 +18,10 @@ steps:
       packageType: sdk
       useGlobalJson: true
 
-  - task: NodeTool@0
+  - task: UseNode@1
     displayName: 'Install Node.js 24'
     inputs:
-      versionSpec: '24.x'
+      version: '24.x'
 
   - script: dotnet restore ServiceDesk.sln
     displayName: 'Restore NuGet packages'
