@@ -1,0 +1,42 @@
+trigger:
+  branches:
+    include:
+      - develop
+
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    displayName: 'Checkout source code'
+
+  - task: UseDotNet@2
+    displayName: 'Install .NET SDK'
+    inputs:
+      packageType: sdk
+      useGlobalJson: true
+
+  - task: NodeTool@0
+    displayName: 'Install Node.js 24'
+    inputs:
+      versionSpec: '24.x'
+
+  - script: dotnet restore ServiceDesk.sln
+    displayName: 'Restore NuGet packages'
+
+  - script: npm ci
+    displayName: 'Install frontend dependencies'
+    workingDirectory: ServiceDesk.Client
+
+  - script: npx --no-install tsc --noEmit
+    displayName: 'Validate TypeScript'
+    workingDirectory: ServiceDesk.Client
+
+  - script: npm run build
+    displayName: 'Build React frontend'
+    workingDirectory: ServiceDesk.Client
+
+  - script: dotnet build ServiceDesk.sln --no-restore --configuration Release
+    displayName: 'Build ASP.NET Core backend'
