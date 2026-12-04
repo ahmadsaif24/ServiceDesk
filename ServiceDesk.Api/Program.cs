@@ -67,6 +67,7 @@ var app = builder.Build();
 app.UseExceptionHandler();
 
 
+
 // Expose OpenAPI documentation in the Development environment.
 if (app.Environment.IsDevelopment())
 {
