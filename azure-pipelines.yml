@@ -40,3 +40,17 @@ steps:
 
   - script: dotnet build ServiceDesk.sln --no-restore --configuration Release
     displayName: 'Build ASP.NET Core backend'
+
+  - script: |
+      dotnet publish ServiceDesk.Api/ServiceDesk.Api.csproj \
+        --configuration Release \
+        --no-build \
+        --output "$(Build.ArtifactStagingDirectory)/servicedesk"
+    displayName: 'Publish ServiceDesk application'
+
+  - task: PublishPipelineArtifact@1
+    displayName: 'Upload deployment artifact'
+    inputs:
+      targetPath: '$(Build.ArtifactStagingDirectory)/servicedesk'
+      artifact: 'servicedesk'
+      publishLocation: 'pipeline'
