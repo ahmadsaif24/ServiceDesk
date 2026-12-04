@@ -331,3 +331,27 @@ Include Program.cs only if it contains intended uncommitted refactoring. Do not 
 Keep GitHub as the source repository and use Azure Pipelines as an additional CI/CD learning environment. Compare GitHub Actions and Azure Pipelines triggers, agents/runners, YAML stages/jobs/steps, build artifacts, service connections, environments, approvals, deployment verification and rollback. Existing CI restores/builds/type-checks; automated tests and deployment remain future work.
 
 Prefer workload identity federation for pipeline-to-Azure authentication and least-privilege service connections. Application secrets belong in secure configuration/Key Vault, not workflow YAML or repository history. Distinguish pipeline deployment identity from application runtime managed identity. Review branch triggers to avoid unnecessary duplicate builds. Check free hosted-agent grant or use a suitable self-hosted agent, verify subscription limits and costs, and protect public application endpoints. No Azure pipeline or deployment has been implemented yet.
+
+
+## 15. Azure DevOps onboarding and CI/CD checkpoint — 4 December 2026
+
+- Azure DevOps organisation ahmadsaif229 created, private ServiceDesk project setup proceeded. Parallel jobs screenshot confirmed Microsoft-hosted free tier for private projects: one parallel job, 1,800 minutes per month, zero used. Self-hosted: one parallel job, zero monthly purchases. No capacity purchase needed at this point. An agent executes pipeline steps; a parallel job limits concurrent execution. Additional jobs queue when the entitlement is occupied.
+- Retain GitHub as the source of truth and GitHub Actions as existing CI. Azure Pipelines can consume the same private repository without moving source to Azure Repos. Azure DevOps organisation/project and Azure subscription/resource group are different concepts. Hosted pipeline entitlement is separate from Azure trial promotional credit.
+- Next: Pipelines > Create Pipeline > GitHub. Restrict installation/authorisation to ServiceDesk where possible. Use develop for initial validation, keep YAML in source control, and explain triggers, agent image, restore, npm ci, type checking, build, publish and artifacts before deployment. No GitHub connection or pipeline run confirmed yet.
+- Deployment prerequisites: verify subscription spending limit, runtime availability, resource costs, secure access, synthetic data, and least-privilege deployment identity. No Azure resource provisioned or app deployed. Trial screenshot showed A$301.36 credit expiring 24 December 2026.
+
+## 16. Refactor and documentation commits — 4 December 2026
+
+Learner's Git status screenshot showed two unstaged source files: ServiceDesk.Api/Data/ServiceDeskDbContext.cs and ServiceDesk.Api/Program.cs. Learner described them as refactoring. Keep the two source changes in one refactor commit and cumulative logs in a separate documentation commit. Learner requested no further diff walkthrough. Actual branch, build result, commit hashes, push and CI results have not been confirmed for this session.
+
+Run from solution root, on develop, with no unrelated staged files and a successful build:
+
+```powershell
+git add ServiceDesk.Api/Data/ServiceDeskDbContext.cs ServiceDesk.Api/Program.cs
+git commit -m "refactor: improve DbContext and startup readability"
+git add docs/ServiceDesk_Daily_Learning_Log.md docs/Git_Learning.md
+git commit -m "docs: record EF Core progress and Azure DevOps setup"
+git push origin develop
+```
+
+Check GitHub Actions after pushing. Do not merge main yet. Keep daily learning documents cumulative and commit at the end of each study day. If not confirmed, revisit at the next session. Future Git learning will occur through practical Azure pipeline configuration rather than standalone syntax drills.

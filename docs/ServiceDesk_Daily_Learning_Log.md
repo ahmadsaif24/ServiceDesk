@@ -355,3 +355,67 @@ Roadmap: **1/8 stages completed (12.5%)**. Preliminary investigations are comple
 - Park tangents until end of module/session: PowerShell HTTP error bodies, advanced DI factories and singleton validation lab, multithreading/task scheduling and async state machines, concurrency (Stage 3), advanced design patterns (Stage 7).
 - Next: verify exception handling experiment, trace Create Ticket end-to-end with breakpoints, short Stage 2 assessment, then Stage 3. Check Azure trial expiry early.
 - End-of-day: restore original scoped registration and single constructor dependency, remove all temporary experiments, retain readability refactors, build/smoke-test, inspect Git status and diffs, commit source and both cumulative logs separately, push develop, verify CI. Commit/push/build outcomes remain unconfirmed as of this entry. Remind learner next session if not confirmed.
+
+
+---
+
+## Continuation — 2 December 2026
+
+### Stage 2 closure: exception handling and end-to-end debugging
+- Tested an intentional exception in ListAsync. The collection endpoint returned HTTP 500 with generic ProblemDetails and trace ID, while the individual ticket endpoint remained available. Removing AddProblemDetails with parameterless UseExceptionHandler caused startup failure. Restored the normal configuration.
+- Compared throwing middleware before and after the explicit exception handler in Development. The outer developer exception page exposed exception details for the former, whereas the configured handler returned generic ProblemDetails for the latter. Both returned HTTP 500. Do not expose diagnostic details in production.
+- Traced Create Ticket through controller, input DTO, service, entity construction, Apply, Add, SaveChangesAsync and Map. Before Add the entity was detached, then Added with default CLR ID; after successful persistence the generated ID was populated and state was Unchanged. Observed cancellation while paused too long at a breakpoint. Another request committed its insert but the frontend timed out after 15 seconds. Tickets 11 and 12 were persisted despite client timeout, and ticket 13 returned successfully. A client timeout does not prove that a write failed. Retries can create duplicates; idempotency is deferred.
+- Stage 2 coverage complete (17/17). DI lifetime reinforcement remains outstanding; do not confuse coverage with mastery. Scoped DbContext is reused within a request, not across requests. Multiple method calls on one service do not cause new constructor injection resolutions. Singleton must not hold a scoped DbContext.
+
+## 3 December 2026 — EF Core and SQL
+
+### Model configuration and relationships
+- Reviewed actual ServiceDeskDbContext and Ticket.cs. Ticket.cs contains TicketStatus, Priority, Ticket and TicketComment; separate files are optional organisation, not a persistence requirement. DbSet represents a queryable entity set, not a loaded list. OnModelCreating configures a model that is normally cached.
+- Conventions, data annotations and Fluent API establish mapping; explicit Fluent API normally takes precedence. Id is the primary key by convention, TicketId is the foreign key, and Comments and Ticket are collection/reference navigation properties. Non-nullable strings map to required columns with nullable reference types enabled; Assignee is optional. MaxLength configures storage length, whereas input DTO validation rejects invalid API input. NOT NULL does not prohibit empty strings.
+- Status and Priority use string conversions with maximum length 20; SQL Server provider defaults to Unicode nvarchar. IsUnicode(false) would configure non-Unicode mapping. No mapping change was requested.
+- Relationship configuration: HasOne(comment => comment.Ticket), WithMany(ticket => ticket.Comments), HasForeignKey(comment => comment.TicketId), OnDelete(DeleteBehavior.Cascade). Lambda parameter types change along the chain. Required FK is non-nullable; making it nullable can allow a comment with no parent if configured as optional. Removing a navigation does not necessarily remove the FK; adjust mapping accordingly. Current conventions would infer the required relationship and cascade behavior. Include retrieves related entities; relationship configuration alone does not load them.
+- Compared relational separate tables to MongoDB embedded documents. Collection expression [] creates an empty list; null! suppresses a compiler warning without guaranteeing runtime non-nullness.
+- Reviewed HasData model-managed data, fixed IDs/timestamps, migrations, and alternative initialisation approaches including UseSeeding/UseAsyncSeeding. Removing HasData can generate deletion operations; do not apply such a migration blindly. Separate IEntityTypeConfiguration classes are a possible future refactor. Migration and snapshot topic marked covered at learner's request based on prior experience, without repeating the lab.
+
+### Indexes and safe database practice
+- Reviewed clustered/nonclustered, composite, filtered, unique and covering indexes, read/write trade-offs, selectivity and query plans. Confirmed learner saw IX_Comments_TicketId. EF convention creates FK indexes; SQL Server does not automatically index every FK. Learner reported a status query used the ID index; precise execution-plan operator not verified. Small tables may favour scans; do not optimise without measurement.
+- Safety incident: a proposed transaction rollback exercise against the actual database resulted in ticket 10 being deleted, and learner reported rollback had no corresponding BEGIN TRANSACTION. Exact cause and recovery are unconfirmed. Do not repeat destructive exercises against real project data. Use read-only metadata/query checks on existing data and isolated disposable test databases for writes, after verifying target and safeguards.
+
+### LINQ, execution and tracking
+- Where filters, Select projects, OrderByDescending sorts, Take limits, Skip offsets, Any checks existence and Count aggregates. Projection of Title produces List<string>, not List<Ticket>. Selecting only required fields can reduce transferred data.
+- IQueryable supports provider translation; IEnumerable may still be deferred but its LINQ-to-Objects Where filters in application memory. List is materialised. Prefer translatable filtering and pagination in the database. Sorting alone does not reduce row count; sorting with Take does. Use a unique tie-breaker for deterministic pagination.
+- Where returns a new query rather than modifying the original. Reassign when building conditional filters, or chain Where directly into ToListAsync. Learner correctly predicted that discarding the Where return value executes an unfiltered query. ToListAsync materialises results.
+- AsNoTracking still executes SELECT; it avoids registering returned entities with the context tracker. Read methods use it; update/delete methods use tracked entities. Detached object property changes are not automatically persisted. Debugger screenshot showed greyed-out values (ID 11, Unchanged, count 1) without an active yellow execution indicator; likely stale values. Suggested fresh GET /api/tickets/11 at breakpoint; corrected Detached/count 0 result not explicitly confirmed. Topic covered, practical verification optional.
+
+## 4 December 2026 — Query performance, transactions and Azure DevOps
+
+### SQL and EF Core completion checkpoint
+- Practised SELECT, IN with quoted string values, <> / !=, AND/OR precedence, ORDER BY DESC and TOP (5). AND binds more tightly than OR; use parentheses to express intended logic. Pagination illustrated with OFFSET/FETCH and Skip/Take; page 3 at five rows per page skips ten. No pagination feature implemented.
+- Learner requested moving away from standalone SQL/LINQ drills and learning queries through actual features. SQL joins and aggregation (GROUP BY/HAVING) deferred to reporting and development.
+- N+1 problem: one initial query plus a query per parent, e.g. querying comments in a ticket loop. Existing Include avoids this pattern with a default single query using LEFT JOIN. Projection can retrieve counts without full comment collections. Consider split queries for large related collections, inspect SQL logs, ToQueryString and execution plans. No optimisation applied.
+- SaveChangesAsync normally commits its changes atomically with SQL Server. AddCommentAsync adds a comment and updates ticket UpdatedAt in one save. Separate saves may need an explicit transaction when both must succeed together. Transactions alone do not prevent lost updates. Learner correctly explained this. Current update DTO can overwrite stale values. Optimistic rowversion implementation must carry original version through client/API to detect stale edits; deferred. Pessimistic locking discussed conceptually.
+- Proposed composite Status/UpdatedAt index for filtered recency queries; no index change made. Measure real workload before changing indexes. Stage 3: 13/15 covered (86.7%), two topics deferred. No claim of full mastery or full stage completion.
+
+### Stage 8 brought forward: environment and organisation
+- Azure Portal screenshot: A$301.36 promotional credit remaining, expires 24 December 2026 (20 days from 4 December). Subscription Active, Owner role, Azure Plan, current cost 0.00, no resources and 58 unused free service allowances. Spending limit not directly confirmed. Do not upgrade to pay-as-you-go or purchase Marketplace resources. Verify eligibility and pricing before provisioning; budget alerts are not hard caps.
+- Reviewed Entra tenant, subscription, resource groups and resources. Proposed rg-servicedesk-dev for future labs; not created. Keep synthetic data and restrict application access before public deployment because current API has no authentication.
+- Azure DevOps organisation created (ahmadsaif229). Private ServiceDesk project created as directed; learner reached organisation Parallel jobs settings. Screenshot confirmed private Microsoft-hosted free tier: one parallel job, 1,800 minutes/month, zero consumed. Self-hosted allowance: one parallel job, zero purchases. Hosted capacity is separate from promotional Azure credit. Prefer hosted agent initially.
+- Next: connect existing private GitHub ServiceDesk repository via Azure Pipelines, restrict GitHub app permissions to this repository, author YAML and validate develop first. Retain GitHub Actions. No pipeline connection, YAML, Azure deployment or cloud database has yet been confirmed.
+
+### Current roadmap and handover
+| Stage | Status |
+|---|---|
+| 1 Setup and initial CI | Complete |
+| 2 ASP.NET Core | Coverage complete; DI reinforcement deferred |
+| 3 EF Core and SQL | 13/15 covered; joins and aggregation deferred |
+| 4 React | Planned |
+| 5 Redux | Planned |
+| 6 Debugging | Planned; earlier exercises completed |
+| 7 Independent features | Planned |
+| 8 CI/CD and Azure deployment | In progress; environment and agent allowance checked |
+| 9 Functions and Logic Apps | Planned |
+| 10 IAM and governance | Planned |
+| 11 Monitoring and IaC | Planned |
+
+- End-of-session Git screenshot showed unstaged ServiceDesk.Api/Data/ServiceDeskDbContext.cs and ServiceDesk.Api/Program.cs. Learner describes changes as refactoring. Build, commit source separately from these two cumulative logs, push develop and check existing CI. Learner requested replacement logs and will perform commit/push locally; results pending. No merge to main yet.
+- Next session: confirm push/CI, create Azure Pipeline from GitHub, review repository permission scope, write and explain YAML, validate build and publish artifacts, then provision resources with explicit cost/security checks. Keep explanations practical; park tangents and revisit deferred topics during feature development.
