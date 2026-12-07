@@ -8,49 +8,165 @@ pr: none
 pool:
   vmImage: ubuntu-latest
 
-steps:
-  - checkout: self
-    displayName: 'Checkout source code'
+variables:
+  azureServiceConnection: 'sc-servicedesk-dev'
+  resourceGroup: 'rg-servicedesk-dev'
+  acrName: 'acrservicedeskdev'
+  containerAppName: 'ca-servicedesk-dev'
+  containerName: 'servicedesk-api'
+  imageRepository: 'servicedesk'
+  imageTag: '$(Build.BuildId)'
 
-  - task: UseDotNet@2
-    displayName: 'Install .NET SDK'
-    inputs:
-      packageType: sdk
-      useGlobalJson: true
+stages:
 
-  - task: UseNode@1
-    displayName: 'Install Node.js 24'
-    inputs:
-      version: '24.x'
+  # ==========================================
+  # Stage 1: Continuous Integration
+  # ==========================================
 
-  - script: dotnet restore ServiceDesk.sln
-    displayName: 'Restore NuGet packages'
+  - stage: CI
+    displayName: 'Build and validate application'
 
-  - script: npm ci
-    displayName: 'Install frontend dependencies'
-    workingDirectory: ServiceDesk.Client
+    jobs:
+      - job: BuildApplication
+        displayName: 'Build ServiceDesk'
 
-  - script: npx --no-install tsc --noEmit
-    displayName: 'Validate TypeScript'
-    workingDirectory: ServiceDesk.Client
+        steps:
+          - checkout: self
+            displayName: 'Checkout source code'
 
-  - script: npm run build
-    displayName: 'Build React frontend'
-    workingDirectory: ServiceDesk.Client
+          - task: UseDotNet@2
+            displayName: 'Install .NET SDK'
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
 
-  - script: dotnet build ServiceDesk.sln --no-restore --configuration Release
-    displayName: 'Build ASP.NET Core backend'
+          - task: UseNode@1
+            displayName: 'Install Node.js 24'
+            inputs:
+              version: '24.x'
 
-  - script: |
-      dotnet publish ServiceDesk.Api/ServiceDesk.Api.csproj \
-        --configuration Release \
-        --no-build \
-        --output "$(Build.ArtifactStagingDirectory)/servicedesk"
-    displayName: 'Publish ServiceDesk application'
+          - script: dotnet restore ServiceDesk.sln
+            displayName: 'Restore NuGet packages'
 
-  - task: PublishPipelineArtifact@1
-    displayName: 'Upload deployment artifact'
-    inputs:
-      targetPath: '$(Build.ArtifactStagingDirectory)/servicedesk'
-      artifact: 'servicedesk'
-      publishLocation: 'pipeline'
+          - script: npm ci
+            displayName: 'Install frontend dependencies'
+            workingDirectory: ServiceDesk.Client
+
+          - script: npm run build
+            displayName: 'Validate TypeScript and build React'
+            workingDirectory: ServiceDesk.Client
+
+          - script: dotnet build ServiceDesk.sln --no-restore --configuration Release
+            displayName: 'Build ASP.NET Core backend'
+
+          - script: |
+              dotnet publish ServiceDesk.Api/ServiceDesk.Api.csproj \
+                --configuration Release \
+                --no-build \
+                --output "$(Build.ArtifactStagingDirectory)/servicedesk"
+            displayName: 'Publish ServiceDesk application'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Upload deployment artifact'
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/servicedesk'
+              artifact: 'servicedesk'
+              publishLocation: 'pipeline'
+
+
+  # ==========================================
+  # Stage 2: Build and publish Docker image
+  # ==========================================
+
+  - stage: BuildImage
+    displayName: 'Build and push Docker image'
+    dependsOn: CI
+    condition: succeeded()
+
+    jobs:
+      - job: DockerBuild
+        displayName: 'Build container image'
+
+        steps:
+          - checkout: self
+            displayName: 'Checkout source code'
+
+          - task: AzureCLI@2
+            displayName: 'Build and push image to ACR'
+            inputs:
+              azureSubscription: '$(azureServiceConnection)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                ACR_SERVER=$(az acr show \
+                  --name "$(acrName)" \
+                  --resource-group "$(resourceGroup)" \
+                  --query loginServer \
+                  --output tsv)
+
+                IMAGE="$ACR_SERVER/$(imageRepository):$(imageTag)"
+
+                echo "Authenticating with Azure Container Registry"
+
+                az acr login --name "$(acrName)"
+
+                echo "Building image: $IMAGE"
+
+                docker build -t "$IMAGE" .
+
+                echo "Pushing image: $IMAGE"
+
+                docker push "$IMAGE"
+
+
+  # ==========================================
+  # Stage 3: Continuous Deployment
+  # ==========================================
+
+  - stage: Deploy
+    displayName: 'Deploy to Azure Container Apps'
+    dependsOn: BuildImage
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+
+    jobs:
+      - job: DeployApplication
+        displayName: 'Deploy ServiceDesk'
+
+        steps:
+          - checkout: none
+
+          - task: AzureCLI@2
+            displayName: 'Deploy new container revision'
+            inputs:
+              azureSubscription: '$(azureServiceConnection)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                ACR_SERVER=$(az acr show \
+                  --name "$(acrName)" \
+                  --resource-group "$(resourceGroup)" \
+                  --query loginServer \
+                  --output tsv)
+
+                IMAGE="$ACR_SERVER/$(imageRepository):$(imageTag)"
+
+                echo "Deploying image: $IMAGE"
+
+                az containerapp update \
+                  --name "$(containerAppName)" \
+                  --resource-group "$(resourceGroup)" \
+                  --container-name "$(containerName)" \
+                  --image "$IMAGE" \
+                  --output none
+
+                echo "Checking deployment status"
+
+                az containerapp show \
+                  --name "$(containerAppName)" \
+                  --resource-group "$(resourceGroup)" \
+                  --query "{ProvisioningState:properties.provisioningState,LatestRevision:properties.latestRevisionName,ReadyRevision:properties.latestReadyRevisionName}" \
+                  --output table
