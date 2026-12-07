@@ -177,7 +177,7 @@ export default function App() {
                         OPERATIONS / IT SUPPORT
                     </span>
 
-                    <h1>Service Desk</h1>
+                    <h1>Service Desk — Development</h1>
 
                     <p>
                         Manage requests, priorities and ticket activity.
