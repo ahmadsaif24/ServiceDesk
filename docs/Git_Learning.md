@@ -355,3 +355,96 @@ git push origin develop
 ```
 
 Check GitHub Actions after pushing. Do not merge main yet. Keep daily learning documents cumulative and commit at the end of each study day. If not confirmed, revisit at the next session. Future Git learning will occur through practical Azure pipeline configuration rather than standalone syntax drills.
+
+---
+
+## 17. Azure Pipelines — 4 December 2026
+
+- Connected existing private GitHub repository using Azure Pipelines GitHub App restricted to ServiceDesk. GitHub remains source of truth. Starter pipeline wizard offered commit to main; instead committed YAML locally to develop and selected Existing Azure Pipelines YAML file. `trigger` determines automatic execution, not where a file is committed.
+- `trigger.branches.include: [develop]`, `pr: none`, `pool.vmImage: ubuntu-latest`, checkout self, UseDotNet@2 with useGlobalJson true, Node.js 24, restore, npm ci, TypeScript validation, frontend and Release backend builds. `@2` is task major version, not SDK version. Hosted agent is temporary and separate from laptop.
+- Manual build succeeded, NodeTool@0 deprecated. Changed to UseNode@1 (`version`, not `versionSpec`). Automatic Individual CI run succeeded, 47 seconds, commit 981a6565. Both Azure and GitHub CI remain enabled. Build does not constitute automated behavioural testing or deployment.
+
+```yaml
+  - task: UseNode@1
+    displayName: 'Install Node.js 24'
+    inputs:
+      version: '24.x'
+```
+
+### Reusable Git automation
+
+Created root `git-save.ps1` and successfully committed it after resolving downloaded-script execution-policy restriction. Script uses PSScriptRoot, checks develop, rejects pre-existing staged changes and invalid/blank inputs, stages only existing specified files with literal pathspecs, displays status and staged summary, commits and pushes origin develop. Checks native exit codes; commit failure stops push, push failure retains local commit. Does not automatically pull, merge, reset, force-push, stage deleted files or run tests/build. Review changes when necessary even though repetitive commands are automated.
+
+```powershell
+Unblock-File -Path .\git-save.ps1
+.\git-save.ps1 -Message "docs: update learning logs" -Files "docs/Git_Learning.md","docs/ServiceDesk_Daily_Learning_Log.md"
+```
+
+Unblock only a trusted reviewed downloaded script. No system-wide execution-policy change required. Both pipelines passed after script commit, per learner.
+
+### Publish and artifacts
+
+`dotnet build` compiles; `dotnet publish` prepares deployable output. Framework-dependent output includes app DLL, dependencies, runtimeconfig, static assets, not runtime itself or local SQL/User Secrets. Local publish checked in TEMP outside repository. React must be built first; npm run build already includes TypeScript validation.
+
+Added Azure YAML steps:
+
+```yaml
+  - script: |
+      dotnet publish ServiceDesk.Api/ServiceDesk.Api.csproj \
+        --configuration Release \
+        --no-build \
+        --output "$(Build.ArtifactStagingDirectory)/servicedesk"
+    displayName: 'Publish ServiceDesk application'
+  - task: PublishPipelineArtifact@1
+    displayName: 'Upload deployment artifact'
+    inputs:
+      targetPath: '$(Build.ArtifactStagingDirectory)/servicedesk'
+      artifact: 'servicedesk'
+      publishLocation: 'pipeline'
+```
+
+Automatic build passed in 51 seconds, commit 1cdb7e36, one artifact inspected successfully in portal. Artifacts persist outside temporary agents and can be passed between jobs/stages. Build once/deploy many principle: deploy same validated image or artifact rather than rebuild differently per environment. Current Docker image is built separately from CI artifact; future pipeline should make the actual deployed image traceable and validated.
+
+## 18. Docker and cloud infrastructure — 5 December 2026
+
+Docker Desktop installed; restarting PowerShell resolved PATH issue. Hello-world verified. Root Dockerfile uses Node 24 frontend build, .NET 10 SDK backend publish and ASP.NET Core 10 runtime stage, non-root APP_UID, port 8080. `.dockerignore` excludes unnecessary build outputs, local secrets and Git data; do not put credentials in image layers or repository. Vite actual output is API wwwroot. `docker build -t servicedesk:v1 .` succeeded; loopback-only local container loaded frontend but lacked database configuration (expected). Docker configuration commit instructed; exact commit not confirmed.
+
+```powershell
+docker build -t servicedesk:v1 .
+docker run --name servicedesk-local -d -p 127.0.0.1:8080:8080 servicedesk:v1
+docker logs servicedesk-local
+docker stop servicedesk-local
+```
+
+Azure hosting design switched from App Service to Container Apps due to zero quota and ineligible quota increase. East Asia resources in Australia East resource group. Azure SQL schema deployed via reviewed idempotent migration script with target guard and SQLCMD stop-on-error. Runtime managed identity given only necessary SQL table permissions. See daily log for migration incident and network/security details. No pipeline database migration automation yet.
+
+## 19. ACR and manual deployment — 7 December 2026
+
+Standard ACR created in East Asia using eligible free registry-unit allowance, TenantReuse hostname scope, RBAC Registry Permissions and disabled admin account. Managed identity assigned AcrPull, developer account AcrPush. `az login` authenticates Azure CLI via Entra; resource names/IDs do not authorise access. Control plane ARM permissions differ from SQL data permissions and registry image operations.
+
+Manual image publication sequence:
+
+```powershell
+az acr login --name acrservicedeskdev
+$acrServer = az acr show --name acrservicedeskdev --query loginServer --output tsv
+docker tag servicedesk:v1 "$acrServer/servicedesk:v1"
+docker push "$acrServer/servicedesk:v1"
+az acr repository show-tags --name acrservicedeskdev --repository servicedesk --output table
+```
+
+Tagging adds a reference, not a new build. Actual login server includes generated hash; retrieve it rather than hardcode an assumed hostname. Registry public network endpoint still requires authentication. ACR pull by app managed identity and passwordless SQL access verified through successful deployment. Container image and probes updated to port 8080. Revision 0000003 running, later app displayed three Azure SQL seed tickets. Ingress IP change caused RBAC access denied; corrected allowlist. Initial Axios timeout recovered on retry; root cause not established. SSMS error 40615 addressed by updating separate SQL firewall IP rule. See daily log. Runtime configuration, network access and deployment identity are distinct concerns.
+
+## 20. Next: continuous deployment and service connections
+
+- [x] GitHub and Azure Pipelines CI, manual and automatic runs.
+- [x] Publish artifact and inspect output.
+- [x] Git commit/push helper verified.
+- [x] Docker image build, ACR push and manual Azure Container Apps deployment.
+- [x] Cloud database read path via managed identity.
+- [ ] Confirm full synthetic write smoke tests and desired scaling.
+- [ ] Azure DevOps service connection with workload identity federation; separate deployment identity from app identity. Scope permissions to required registry and Container App operations. Do not use subscription Owner or shared admin credentials.
+- [ ] Automated Docker build/push with unique commit/build tags, deploy same image, verify revision/traffic and rollback. Keep develop as learning branch; no main merge or production release assumed.
+- [ ] Automated tests, deployment health checks, connection resiliency and IP update helper.
+- [ ] Review duplicate CI validation, path filters for docs-only commits, artifact retention and cost controls after baseline CD works.
+
+Trial expiry 24 December 2026; check current credits, free allowances and cleanup. Do not assume budget alerts cap spending. Preserve both cumulative logs, commit separately from application changes. Current documentation update has not yet been committed or pushed by learner.
