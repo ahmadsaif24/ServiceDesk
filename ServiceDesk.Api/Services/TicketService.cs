@@ -1,4 +1,5 @@
 
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using ServiceDesk.Api.Contracts;
 using ServiceDesk.Api.Data;
@@ -6,8 +7,11 @@ using ServiceDesk.Api.Models;
 
 namespace ServiceDesk.Api.Services;
 
-// Constructor injection: DbContext is supplied by the DI container.
-public class TicketService(ServiceDeskDbContext db) : ITicketService
+// Constructor injection: DbContext and logger are supplied by DI.
+public class TicketService(
+    ServiceDeskDbContext db,
+    ILogger<TicketService> logger
+) : ITicketService
 {
     // ============================================================
     // 1. READ OPERATIONS
@@ -18,6 +22,9 @@ public class TicketService(ServiceDeskDbContext db) : ITicketService
         TicketStatus? status,
         CancellationToken ct)
     {
+        // Measure the entire service operation.
+        var totalTimer = Stopwatch.StartNew();
+
         // Build a read-only query and include related comments.
         IQueryable<Ticket> query = db.Tickets
             .AsNoTracking()
@@ -43,15 +50,42 @@ public class TicketService(ServiceDeskDbContext db) : ITicketService
         // LAB B1: Remove the query assignment from a Where
         // statement and investigate why filtering stops working.
 
-        // Execute the SQL query.
+        // Start measuring database retrieval.
+        var databaseTimer = Stopwatch.StartNew();
+
+        // Execute the SQL query and materialise the results.
         var tickets = await query
             .OrderByDescending(ticket => ticket.UpdatedAt)
             .ToListAsync(ct);
 
+        databaseTimer.Stop();
+
+        // Start measuring entity-to-DTO mapping.
+        var mappingTimer = Stopwatch.StartNew();
+
         // Convert database entities into response DTOs.
-        return tickets
+        var result = tickets
             .Select(Map)
             .ToList();
+
+        mappingTimer.Stop();
+
+        // Stop measuring the entire service operation.
+        totalTimer.Stop();
+
+        // Record performance measurements using structured logging.
+        logger.LogInformation(
+            "Retrieved {TicketCount} tickets. " +
+            "Database: {DatabaseMs:F2} ms, " +
+            "Mapping: {MappingMs:F2} ms, " +
+            "Total service: {TotalMs:F2} ms",
+            tickets.Count,
+            databaseTimer.Elapsed.TotalMilliseconds,
+            mappingTimer.Elapsed.TotalMilliseconds,
+            totalTimer.Elapsed.TotalMilliseconds
+        );
+
+        return result;
     }
 
 
