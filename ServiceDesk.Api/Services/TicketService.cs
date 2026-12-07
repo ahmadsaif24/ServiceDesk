@@ -1,6 +1,7 @@
 
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using ServiceDesk.Api.Contracts;
 using ServiceDesk.Api.Data;
 using ServiceDesk.Api.Models;
@@ -50,13 +51,87 @@ public class TicketService(
         // LAB B1: Remove the query assignment from a Where
         // statement and investigate why filtering stops working.
 
+        // Configure transient fault handling for this read operation.
+        var retryStrategy = new SqlServerRetryingExecutionStrategy(
+            db,
+            maxRetryCount: 6,
+            maxRetryDelay: TimeSpan.FromSeconds(15),
+            errorNumbersToAdd: null
+        );
+
+        // Preserve cancellation from the original HTTP request.
+        // Also establish an overall database retrieval time budget.
+        using var timeoutCts =
+            CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(90));
+
         // Start measuring database retrieval.
         var databaseTimer = Stopwatch.StartNew();
 
-        // Execute the SQL query and materialise the results.
-        var tickets = await query
-            .OrderByDescending(ticket => ticket.UpdatedAt)
-            .ToListAsync(ct);
+        var attemptCount = 0;
+
+        List<Ticket> tickets;
+
+        try
+        {
+            // Retry transient failures during database retrieval.
+            tickets = await retryStrategy.ExecuteAsync(
+                async token =>
+                {
+                    attemptCount++;
+
+                    if (attemptCount > 1)
+                    {
+                        logger.LogWarning(
+                            "Retrying ticket retrieval. Attempt: {Attempt}",
+                            attemptCount
+                        );
+                    }
+
+                    return await query
+                        .OrderByDescending(ticket => ticket.UpdatedAt)
+                        .ToListAsync(token);
+                },
+                timeoutCts.Token
+            );
+        }
+        catch (OperationCanceledException)
+            when (ct.IsCancellationRequested)
+        {
+            // The original HTTP request was cancelled.
+            logger.LogInformation(
+                "Ticket retrieval cancelled by the client."
+            );
+
+            throw;
+        }
+        catch (OperationCanceledException)
+            when (timeoutCts.IsCancellationRequested)
+        {
+            // The overall database retrieval budget was exhausted.
+            logger.LogWarning(
+                "Ticket retrieval exceeded the time budget. " +
+                "Attempts: {Attempts}, Duration: {DurationMs:F2} ms",
+                attemptCount,
+                databaseTimer.Elapsed.TotalMilliseconds
+            );
+
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Record retrieval failures without hiding the exception.
+            logger.LogError(
+                ex,
+                "Ticket retrieval failed. " +
+                "Attempts: {Attempts}, Duration: {DurationMs:F2} ms",
+                attemptCount,
+                databaseTimer.Elapsed.TotalMilliseconds
+            );
+
+            throw;
+        }
 
         databaseTimer.Stop();
 
@@ -78,11 +153,13 @@ public class TicketService(
             "Retrieved {TicketCount} tickets. " +
             "Database: {DatabaseMs:F2} ms, " +
             "Mapping: {MappingMs:F2} ms, " +
-            "Total service: {TotalMs:F2} ms",
+            "Total service: {TotalMs:F2} ms, " +
+            "Attempts: {Attempts}",
             tickets.Count,
             databaseTimer.Elapsed.TotalMilliseconds,
             mappingTimer.Elapsed.TotalMilliseconds,
-            totalTimer.Elapsed.TotalMilliseconds
+            totalTimer.Elapsed.TotalMilliseconds,
+            attemptCount
         );
 
         return result;

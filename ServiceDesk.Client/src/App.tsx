@@ -1,5 +1,4 @@
-
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppDispatch, useAppSelector } from './store';
 import { loadTickets, saveTicket, clearError } from './features/tickets';
@@ -41,6 +40,12 @@ export default function App() {
     // LOCAL COMPONENT STATE
     // ========================================================
 
+    const [loadingTickets, setLoadingTickets] = useState(false);
+    const [slowLoading, setSlowLoading] = useState(false);
+
+    // Guard against overlapping list requests, including repeated mount effects.
+    const listRequestInProgress = useRef(false);
+
     const [search, setSearch] = useState('');
 
     const [filter, setFilter] = useState<Status | 'All'>('All');
@@ -59,10 +64,43 @@ export default function App() {
     // SIDE EFFECTS
     // ========================================================
 
+    // Track list retrieval separately from other Redux busy operations.
+    const refreshTickets = useCallback(async () => {
+        if (listRequestInProgress.current) {
+            return;
+        }
+
+        listRequestInProgress.current = true;
+        setLoadingTickets(true);
+        setSlowLoading(false);
+
+        try {
+            await dispatch(loadTickets());
+        } finally {
+            listRequestInProgress.current = false;
+            setLoadingTickets(false);
+            setSlowLoading(false);
+        }
+    }, [dispatch]);
+
     // Retrieve tickets from the API when the component mounts.
     useEffect(() => {
-        void dispatch(loadTickets());
-    }, [dispatch]);
+        void refreshTickets();
+    }, [refreshTickets]);
+
+    // Show an explanatory message only if retrieval takes longer than usual.
+    useEffect(() => {
+        if (!loadingTickets) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => {
+            setSlowLoading(true);
+        }, 5000);
+
+        // Cancel the timer when loading finishes or the component unmounts.
+        return () => window.clearTimeout(timer);
+    }, [loadingTickets]);
 
 
     // ========================================================
@@ -275,7 +313,7 @@ export default function App() {
                             <h2>Ticket queue</h2>
 
                             <button
-                                disabled={busy}
+                                disabled={busy || loadingTickets}
                                 onClick={handleNewTicket}
                             >
                                 + New ticket
@@ -313,9 +351,9 @@ export default function App() {
                             </select>
 
                             <button
-                                disabled={busy}
+                                disabled={busy || loadingTickets}
                                 className="secondary"
-                                onClick={() => dispatch(loadTickets())}
+                                onClick={() => void refreshTickets()}
                             >
                                 Refresh
                             </button>
@@ -323,9 +361,13 @@ export default function App() {
 
 
                         {/* LOADING INDICATOR */}
-                        {busy && (
+                        {(loadingTickets || busy) && (
                             <p role="status">
-                                Working…
+                                {loadingTickets
+                                    ? slowLoading
+                                        ? 'Loading is taking longer than usual. The service may be starting up. Please wait.'
+                                        : 'Loading tickets…'
+                                    : 'Working…'}
                             </p>
                         )}
 
