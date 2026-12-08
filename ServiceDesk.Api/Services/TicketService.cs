@@ -1,7 +1,7 @@
 
 using System.Diagnostics;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using ServiceDesk.Api.Contracts;
 using ServiceDesk.Api.Data;
 using ServiceDesk.Api.Models;
@@ -51,16 +51,8 @@ public class TicketService(
         // LAB B1: Remove the query assignment from a Where
         // statement and investigate why filtering stops working.
 
-        // Configure transient fault handling for this read operation.
-        var retryStrategy = new SqlServerRetryingExecutionStrategy(
-            db,
-            maxRetryCount: 6,
-            maxRetryDelay: TimeSpan.FromSeconds(15),
-            errorNumbersToAdd: null
-        );
-
         // Preserve cancellation from the original HTTP request.
-        // Also establish an overall database retrieval time budget.
+        // Establish an overall database retrieval time budget.
         using var timeoutCts =
             CancellationTokenSource.CreateLinkedTokenSource(ct);
 
@@ -69,39 +61,65 @@ public class TicketService(
         // Start measuring database retrieval.
         var databaseTimer = Stopwatch.StartNew();
 
+        // Allow one initial attempt and up to six retries.
+        const int maxAttempts = 7;
+
         var attemptCount = 0;
 
         List<Ticket> tickets;
 
         try
         {
-            // Retry transient failures during database retrieval.
-            tickets = await retryStrategy.ExecuteAsync(
-                async token =>
+            // Retry ticket retrieval when Azure SQL is
+            // temporarily unavailable during resumption.
+            while (true)
+            {
+                timeoutCts.Token.ThrowIfCancellationRequested();
+
+                attemptCount++;
+
+                try
                 {
-                    attemptCount++;
-
-                    if (attemptCount > 1)
-                    {
-                        logger.LogWarning(
-                            "Retrying ticket retrieval. Attempt: {Attempt}",
-                            attemptCount
-                        );
-                    }
-
-                    return await query
+                    // Execute the SQL query and materialise results.
+                    tickets = await query
                         .OrderByDescending(ticket => ticket.UpdatedAt)
-                        .ToListAsync(token);
-                },
-                timeoutCts.Token
-            );
+                        .ToListAsync(timeoutCts.Token);
+
+                    // Exit the retry loop after successful retrieval.
+                    break;
+                }
+                catch (Exception ex) when (
+                    IsDatabaseResuming(ex) &&
+                    attemptCount < maxAttempts &&
+                    !timeoutCts.IsCancellationRequested)
+                {
+                    logger.LogWarning(
+                        "Azure SQL temporarily unavailable. " +
+                        "Attempt {Attempt} of {MaxAttempts} failed. " +
+                        "Retrying in 5 seconds. " +
+                        "Elapsed: {ElapsedMs:F2} ms",
+                        attemptCount,
+                        maxAttempts,
+                        databaseTimer.Elapsed.TotalMilliseconds
+                    );
+
+                    // Wait before attempting another connection.
+                    // Cancellation prevents unnecessary waiting.
+                    await Task.Delay(
+                        TimeSpan.FromSeconds(5),
+                        timeoutCts.Token
+                    );
+                }
+            }
         }
         catch (OperationCanceledException)
             when (ct.IsCancellationRequested)
         {
             // The original HTTP request was cancelled.
             logger.LogInformation(
-                "Ticket retrieval cancelled by the client."
+                "Ticket retrieval cancelled by the client. " +
+                "Attempts: {Attempts}",
+                attemptCount
             );
 
             throw;
@@ -121,7 +139,7 @@ public class TicketService(
         }
         catch (Exception ex)
         {
-            // Record retrieval failures without hiding the exception.
+            // Record exhausted retries or unexpected failures.
             logger.LogError(
                 ex,
                 "Ticket retrieval failed. " +
@@ -326,6 +344,32 @@ public class TicketService(
     // ============================================================
     // 6. PRIVATE HELPER METHODS
     // ============================================================
+
+    // Detect Azure SQL temporary unavailability, including
+    // SQL exceptions wrapped inside another exception by EF Core.
+    private static bool IsDatabaseResuming(Exception exception)
+    {
+        Exception? current = exception;
+
+        while (current is not null)
+        {
+            // Error 40613 indicates temporary database unavailability.
+            if (current is SqlException sqlException &&
+                sqlException.Errors
+                    .Cast<SqlError>()
+                    .Any(error => error.Number == 40613))
+            {
+                return true;
+            }
+
+            // Inspect the underlying exception.
+            current = current.InnerException;
+        }
+
+        // No recognised database resume error was found.
+        return false;
+    }
+
 
     // Retrieve a tracked ticket for modification.
     private Task<Ticket?> FindTracked(
