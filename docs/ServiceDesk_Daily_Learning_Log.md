@@ -490,3 +490,46 @@ Roadmap: **1/8 stages completed (12.5%)**. Preliminary investigations are comple
 - Next: create scoped Azure DevOps service connection using workload identity federation, automate image build/push with immutable commit/build tags, deploy to Container Apps preserving identity, environment variables, ingress, probes and scale. Verify deployed revision and rollback. Do not grant pipeline subscription Owner or share runtime credentials. Confirm permissions and service connection eligibility before authoring CD.
 - Deferred: EF Core transient retry and Axios timeout/cold-start UX; automated tests; health endpoints; IP update helper; end-user authentication; tighter SQL networking; scaling confirmation; private registry access; monitoring and cost governance. Trial credit originally A$301.36 expiring 24 December 2026; current balance/spending limit not verified. Check costs and cleanup before expiry.
 - End-of-session: replace both cumulative logs, commit using git-save.ps1 on develop and verify both CI workflows. No automatic CD exists yet. Commit/push for this documentation update remains pending until learner confirms.
+
+## 11 December 2026 — xUnit and ticket status regression tests
+
+### A database-free unit test suite
+
+- Added `ServiceDesk.UnitTests`, a `net10.0` xUnit project, to the existing solution with a reference to `ServiceDesk.Api`. The first `[Fact]` verified that the runner could resolve the `Ticket` type from the API assembly. `dotnet test --list-tests` verified discovery, and a separate test run verified execution. The smoke test needs only assembly metadata.
+- Practised Arrange, Act, Assert. Arrange provides the inputs and expected result, Act runs the behaviour, and Assert checks the observed result. A `[Fact]` covers one scenario. A `[Theory]` runs the same method for each `[InlineData]` row, which lets each case carry its own expected value.
+
+### Extracting a business rule
+
+- Extracted the transition predicate into the pure static `TicketStatusRules.CanTransition` method. `ChangeStatusAsync` passes the current and requested statuses to it after the tracked lookup and before any write. The guard preserves the exception text and the accepted path still assigns the status, refreshes `UpdatedAt` in UTC, and saves with the request cancellation token. [Status rule](../ServiceDesk.Api/Services/TicketStatusRules.cs) · [Ticket service](../ServiceDesk.Api/Services/TicketService.cs)
+- Practised Boolean negation and short-circuit evaluation. `!` reverses a Boolean result, `&&` stops at the first false operand, and `||` stops at the first true operand. The condition `current != TicketStatus.Closed || requested == TicketStatus.Open || requested == TicketStatus.Closed` accepts any non-closed starting status at the first operand. For a closed ticket, it checks whether the requested status is `Open` or `Closed`. The service negates the result to decide when to throw.
+- Started with individual facts for rejecting `Closed` → `InProgress` and allowing `Closed` → `Open`. Replaced them with a 16-row theory that covers every ordered pair, including same-status requests. Each row supplies an explicit expected result and uses `Assert.Equal(expected, result)`. `Closed` → `InProgress` and `Closed` → `Resolved` are the only rejected pairs. The Release run passed all 16 cases and the original smoke test. [Transition tests](../ServiceDesk.UnitTests/TicketStatusRulesTests.cs)
+
+## 12 December 2026 — Azure RBAC and MFA troubleshooting
+
+- Investigated Azure access through two separate checks. MFA verifies the sign-in identity through an additional factor. Azure role-based access control (RBAC) determines what that identity can do at a resource scope. Establish the signed-in identity, then check role and scope for the specific operation.
+- Resolution was deferred. The session made no role assignment, MFA, Azure resource, or deployment configuration changes. The cause of the access issue and a successful resolution remain unverified.
+
+## 13 December 2026 — Integration test host and isolated LocalDB
+
+### Stage 1 — In-process host and test dependency overrides
+
+- Added the separate `net10.0` `ServiceDesk.IntegrationTests` project with `Microsoft.AspNetCore.Mvc.Testing`. `WebApplicationFactory<Program>` uses the real API entry point and retains the controllers, middleware, ticket service, and SQL Server EF Core provider. Its dependency injection override replaces the `ServiceDeskDbContext` registration and its options for the `IntegrationTest` host only. The startup review found no database connection, migration, or seeding call before those overrides. [Integration test factory](../ServiceDesk.IntegrationTests/ServiceDeskWebApplicationFactory.cs)
+- Studied how `public partial class Program { }` exposes the same entry-point type generated from top-level statements. The factory's parameterless constructor chains to the constructor that validates the supplied test connection string. A `readonly` field retains that validated value for the lifetime of the factory. The EF Core interceptor throws before synchronous and asynchronous connection opens, allowing the host and its services to be inspected offline.
+
+### Stage 2A — Validate the dedicated target offline
+
+- Compared LocalDB, a separate SQL Server Express service, and a dedicated SQL Server container. A private named LocalDB instance uses the already installed Windows runtime and isolates test files from `SQLEXPRESS` and existing LocalDB instances. The named instance runs under its owning Windows account and requires no TCP listener. A dedicated container remains an option for a future Linux CI job.
+- Replaced TCP validation with an explicit test-only connection string for `(localdb)\ServiceDeskTests`, `ServiceDeskTestDb`, and Windows integrated authentication. Missing and invalid settings fail before host creation. Rejection cases cover other instances, TCP and raw pipe targets, shared aliases, SQL credentials, attached files, and alternate targets. SqlClient discarded a blank `Password=` option during parsing, which exposed a gap in the first validation attempt. Checking the original setting count as well as the parsed values closed it.
+- Verified the effective SQL Server provider, instance, database, and authentication with the connection closed. The offline suite grew from 12 to **23 passing cases**. The 17 unit tests still passed independently, and the Release build had zero warnings and errors. [Offline configuration tests](../ServiceDesk.IntegrationTests/FactoryConfigurationTests.cs)
+
+### Stages 2B and 2C — Provision and verify the empty test database
+
+- Confirmed SQL Server 2025 LocalDB `17.0.4025.3` was installed and `ServiceDeskTests` was absent. Created and started that private instance under the current non-elevated Windows user, then verified the reported version and running state. The operation targeted only the newly created instance.
+- Connected with Windows integrated authentication to `master` on `(localdb)\ServiceDeskTests`. Verified the engine was LocalDB `17.0.4025.3`, matched `master.mdf` to the named instance's directory, and confirmed `ServiceDeskTestDb` was absent. Repeated the checks in the creation session before issuing `CREATE DATABASE`. Verified `ServiceDeskTestDb` was `ONLINE` with **0 user tables**.
+- Generated the idempotent SQL script from the existing EF Core migration and reviewed the `__EFMigrationsHistory` guards, `Tickets` and `Comments` schema and indexes, and the three seed rows already defined by `20261124130620_InitialCreate`. The script remains unapplied and the database remains empty. [Initial migration](../ServiceDesk.Api/Migrations/20261124130620_InitialCreate.cs)
+
+### Verified baseline and next session
+
+The automated baseline is **40 passing tests**, comprising **17 unit tests** and **23 offline configuration tests**, with zero failures or skips. Database-backed API test execution is still pending.
+
+Start the next session at **Stage 2D — Apply the reviewed idempotent migration script**. Wait for explicit approval, recheck the dedicated instance and database, and apply the script only to `(localdb)\ServiceDeskTests` / `ServiceDeskTestDb`. Verify the schema, seed rows, and migration history after execution. The offline connection interceptor remains in place. [Git workflow and troubleshooting](Git_Learning.md#21-testing-checkpoints-and-git-workflow--1113-december-2026)

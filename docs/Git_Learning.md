@@ -448,3 +448,24 @@ Tagging adds a reference, not a new build. Actual login server includes generate
 - [ ] Review duplicate CI validation, path filters for docs-only commits, artifact retention and cost controls after baseline CD works.
 
 Trial expiry 24 December 2026; check current credits, free allowances and cleanup. Do not assume budget alerts cap spending. Preserve both cumulative logs, commit separately from application changes. Current documentation update has not yet been committed or pushed by learner.
+
+## 21. Testing checkpoints and Git workflow — 11–13 December 2026
+
+### 11 December — Review the test and source changes together
+
+- Began on `develop` with `git status --short --branch --untracked-files=all` and preserved existing work. Review tracked files with `git diff`, and inspect new project and test files listed as untracked directly. Review `git diff --cached` before any authorised commit. Keep the solution entry, project references, production rule extraction, and its regression tests traceable in the diff.
+- Adding the xUnit project with the CLI introduced extra platform mappings and rewrote the solution formatting. Reduced the diff to the project entry and its existing `Any CPU` Debug and Release mappings, preserving the repository's LF line endings. This made the solution change easier to review alongside the new `.csproj` and smoke test.
+- Kept the initial assembly-resolution smoke test while moving the ticket rule to a pure method. The two `[Fact]` cases became a 16-row `[Theory]` with `[InlineData]` and explicit expected results. The Release run verified 17 tests. The daily log records the Arrange, Act, Assert pattern and the short-circuit behaviour tested by the matrix. [11 December daily entry](ServiceDesk_Daily_Learning_Log.md#11-december-2026--xunit-and-ticket-status-regression-tests)
+- Investigated distinct verification failures. `NU1301` came from the sandbox being unable to resolve the NuGet feed, and the approved network-enabled retry restored packages. A cancelled compiler process reported `MSB5021`, then a single-worker Release build with build servers and shared compilation disabled passed. VSTest discovery timed out contacting its local test host in the sandbox. The approved retry returned a named test, and execution returned the expected pass count. Check actual discovery and execution output as well as the exit code.
+
+### 12 December — Azure access troubleshooting checkpoint
+
+- Investigated Azure RBAC and MFA. Confirm the identity and its sign-in requirements, then check the role assignment at the scope of the operation. Resolution was deferred, and no role assignments, MFA settings, or other Azure configuration changed. Keep this checkpoint separate from any later repository or deployment change.
+
+### 13 December — Keep local database work separate from deployment
+
+- Reviewed the integration project changes separately from the unit suite. The API entry-point change exposes `Program` to `WebApplicationFactory`, and the factory overrides the `DbContext` registration in the test host. Stage 2A tightened connection validation, kept the database-open interceptor, and raised the offline suite to 23 passing tests. The empty password case demonstrated why reviewing the raw settings and testing rejected inputs matters.
+- Provisioned the private SQL Server 2025 LocalDB instance `ServiceDeskTests` and verified the dedicated `ServiceDeskTestDb` was online with zero user tables. Database provisioning was local to the Windows profile. The generated idempotent migration script was reviewed as a separate output and remains unapplied. Keep generated build outputs, local database files, and connection settings containing secrets out of Git. [13 December daily entry](ServiceDesk_Daily_Learning_Log.md#13-december-2026--integration-test-host-and-isolated-localdb)
+- The verified baseline is **40 passing tests**, consisting of **17 unit tests and 23 offline configuration tests**, with zero failures or skips. Record the Release build and test output separately from any CI run or deployment. Pushing to `develop` can trigger automated Azure deployment, so a request to edit or review local files does not authorise a push. That includes running `git-save.ps1`, which commits and pushes.
+
+Start the next session at **Stage 2D — Apply the reviewed idempotent migration script** after explicit approval. Verify the LocalDB target before execution and capture the resulting migration history and schema checks. This log update includes no commit, push, or deployment.

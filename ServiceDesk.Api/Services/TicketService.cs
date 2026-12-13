@@ -263,9 +263,7 @@ public class TicketService(
 
         // Business rule:
         // A closed ticket must be reopened before work resumes.
-        if (ticket.Status == TicketStatus.Closed &&
-            status != TicketStatus.Open &&
-            status != TicketStatus.Closed)
+        if (!TicketStatusRules.CanTransition(ticket.Status, status))
         {
             throw new InvalidOperationException(
                 "Reopen a closed ticket before changing its status."

@@ -4,6 +4,10 @@ VisualStudioVersion = 18.12.12412.261
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ServiceDesk.Api", "ServiceDesk.Api\ServiceDesk.Api.csproj", "{A9486E72-16AC-4E92-935C-26590C42570C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ServiceDesk.UnitTests", "ServiceDesk.UnitTests\ServiceDesk.UnitTests.csproj", "{EE581858-750C-4F61-AA05-47CED3A25552}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ServiceDesk.IntegrationTests", "ServiceDesk.IntegrationTests\ServiceDesk.IntegrationTests.csproj", "{043C8FEB-655A-4853-B272-0796C5F6B597}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -14,6 +18,14 @@ Global
 		{A9486E72-16AC-4E92-935C-26590C42570C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A9486E72-16AC-4E92-935C-26590C42570C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A9486E72-16AC-4E92-935C-26590C42570C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EE581858-750C-4F61-AA05-47CED3A25552}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EE581858-750C-4F61-AA05-47CED3A25552}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EE581858-750C-4F61-AA05-47CED3A25552}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EE581858-750C-4F61-AA05-47CED3A25552}.Release|Any CPU.Build.0 = Release|Any CPU
+		{043C8FEB-655A-4853-B272-0796C5F6B597}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{043C8FEB-655A-4853-B272-0796C5F6B597}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{043C8FEB-655A-4853-B272-0796C5F6B597}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{043C8FEB-655A-4853-B272-0796C5F6B597}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
